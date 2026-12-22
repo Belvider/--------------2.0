@@ -158,9 +158,8 @@
   .portal-main :is(.lesson-row,.collection-tile,[data-recommendation]):hover [data-thumbnail] > div { transform: scale(1.09) translateY(-5px); }
   .portal-main .directory-card:hover, [data-direction]:hover { transform: translateY(-4px); }
   .portal-main [data-direction] { transition: border-color .3s, transform .48s var(--glide), box-shadow .45s; }
-  .portal-main .portal-action { transition: box-shadow .3s, transform .3s var(--glide), filter .3s; }
   .portal-main .portal-action:hover { box-shadow: 0 6px 28px #51e7cc29; transform: translateY(-2px); }
-  .portal-main .portal-action:active { transform: scale(.975); }
+  .portal-main .portal-action:active { transform: none; }
   @supports (animation-timeline: view()) {
     [data-product-visual] > button, [data-lesson-topic] figure img, .directory-photo > div, .collection-tile > [data-thumbnail] {
       animation: product-focus linear both;
@@ -196,4 +195,14 @@ html[data-site-motion="off"] *, html[data-site-motion="off"] *::before, html[dat
   animation: none !important;
   transition: none !important;
   scroll-behavior: auto !important;
+}
+
+
+@media (prefers-reduced-motion: no-preference) {
+  html:not([data-site-motion="off"]) :is(.portal-action,.portal-secondary,.desk-button,.lesson-studio button,.lesson-preview button,.photo-editor button) {
+    transition: transform .3s var(--glide), filter .3s, background-color 180ms ease, color 180ms ease, border-color 180ms ease, box-shadow 200ms ease, scale 180ms cubic-bezier(.2,.75,.25,1);
+  }
+  html:not([data-site-motion="off"]) :is(.portal-action,.portal-secondary,.desk-button,.lesson-studio button,.lesson-preview button,.photo-editor button):not(:disabled):active {
+    scale: .974;
+  }
 }

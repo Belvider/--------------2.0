@@ -193,6 +193,12 @@ export function prepareSearchableHtml(html: string, blockAnchor: string, options
 
   // Imported comparison tables can have their own minimum width. Keep their
   // horizontal scrolling local to the table, including on an exact row link.
+  for (const image of elements.filter(element => element.tag === "img")) {
+    const lazy = /\sloading\s*=/i.test(image.opening) ? "" : ' loading="lazy"';
+    const asyncDecode = /\sdecoding\s*=/i.test(image.opening) ? "" : ' decoding="async"';
+    edits.push({ position: image.start + 4, remove: 0, html: lazy + asyncDecode });
+  }
+
   for (const table of elements.filter((element) => element.tag === "table")) {
     // Preserve native table structure and stable row targets. On narrow screens
     // repeat each heading next to its value, only for simple rectangular tables.

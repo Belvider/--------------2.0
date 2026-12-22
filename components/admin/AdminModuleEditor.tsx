@@ -2,20 +2,18 @@
 
 import { quizzesEnabled } from "@/lib/lesson-mode";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowDown,
   ArrowUp,
-  Bold,
-  Quote,
+  ChevronLeft,
   Eye,
   FileImage,
   FileJson,
   FileText,
   Film,
-  GripVertical,
-  Heading3,
+  Settings2,
   ListChecks,
   Loader2,
   PackagePlus,
@@ -23,6 +21,7 @@ import {
   Save,
   TestTube2,
   Trash2,
+  X,
   type LucideIcon
 } from "lucide-react";
 import type {
@@ -37,6 +36,10 @@ import type {
   TextBlock,
   VideoBlock
 } from "@/lib/module-content";
+import { LessonTextEditor } from "@/components/admin/LessonTextEditor";
+import { LessonOutline } from "@/components/admin/LessonOutline";
+import { LessonPreviewDialog } from "@/components/admin/LessonPreviewDialog";
+import type { LessonDraft } from "@/lib/lesson-draft";
 import { AdminImageField } from "@/components/admin/AdminImageField";
 import { LearningGuideEditor } from "@/components/admin/LearningGuideEditor";
 import { parseLearningGuide, type LearningGuide } from "@/lib/learning-guide";
@@ -48,6 +51,7 @@ type CategoryOption = {
   id: number;
   name: string;
   brandName: string;
+  academy?: boolean;
 };
 
 type AdminModuleEditorProps = {
@@ -71,10 +75,6 @@ type AdminModuleEditorProps = {
   };
   categories: CategoryOption[];
 };
-
-
-
-
 
 const BLOCK_OPTIONS: Array<{
   type: ModuleBlockType;
@@ -120,6 +120,8 @@ const BLOCK_OPTIONS: Array<{
   }
 ];
 
+const blockLabels = new Map<string, string>(BLOCK_OPTIONS.map(option => [option.type, option.label]));
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -142,24 +144,19 @@ function normalizeStringArray(value: unknown) {
     .filter(Boolean);
 }
 
-function splitLines(value: string) {
-  return value
-    .split("\n")
-    .map((item) => item.trim())
-    .filter(Boolean);
+export function splitLines(value: string) {
+  return value.split("\n");
 }
 
-
-
-
-
-
-
-
-
-
-
-
+export function prepareEditorBlocks(blocks: ModuleContentBlock[]): ModuleContentBlock[] {
+  return blocks.map(block => {
+    if (block.type === "facts") return { ...block, items: normalizeStringArray(block.items) };
+    if (block.type !== "productCatalog") return block;
+    return { ...block, products: block.products.map(product => ({
+      ...product, overview: normalizeStringArray(product.overview), highlights: normalizeStringArray(product.highlights)
+    })) };
+  });
+}
 
 function ensureDefaultColor(colors: ModuleCatalogColor[]) {
   if (colors.length === 0) {
@@ -246,6 +243,7 @@ function normalizeColor(value: unknown, index: number): ModuleCatalogColor {
   }
 
   return {
+    ...value,
     label: normalizeString(value.label, index === 0 ? "Silver" : `Color ${index + 1}`),
     imageUrl: normalizeString(value.imageUrl),
     caption: normalizeString(value.caption),
@@ -266,6 +264,7 @@ function normalizeProduct(value: unknown, index: number): ModuleCatalogProduct {
   );
 
   return {
+    ...value,
     slug: normalizeString(value.slug, `product-${index + 1}`),
     title: normalizeString(value.title, `Модель ${index + 1}`),
     family: normalizeString(value.family),
@@ -322,11 +321,8 @@ function normalizeBlockContent(block: ModuleContentBlock, index: number): Module
 }
 
 function normalizeBlock(block: ModuleContentBlock, index: number): ModuleContentBlock {
-  const normalized = normalizeBlockContent(block, index);
-  // Preserve the draft verbatim. Required fields can be temporarily empty while
-  // editing; validate before save instead of silently dropping those edits.
-  if (Object.hasOwn(block, "learningGuide")) normalized.learningGuide = block.learningGuide;
-  return normalized;
+  // Retain guide anchors and metadata that are not editable in the form.
+  return { ...block, ...normalizeBlockContent(block, index) };
 }
 
 export function normalizeModuleEditorBlocks(value: unknown) {
@@ -386,10 +382,6 @@ export function reorderModuleEditorProducts(blocks: ModuleContentBlock[], blockI
   });
 }
 
-function getBlockMeta(type: ModuleBlockType) {
-  return BLOCK_OPTIONS.find((item) => item.type === type) ?? BLOCK_OPTIONS[0];
-}
-
 function BlockToolbar({
   canMoveUp,
   canMoveDown,
@@ -407,6 +399,7 @@ function BlockToolbar({
     <div className="flex flex-wrap gap-2">
       <button
         type="button"
+        aria-label="Перемістити вгору" title="Перемістити вгору"
         onClick={onMoveUp}
         disabled={!canMoveUp}
         className="focus-ring inline-flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-white/80 disabled:cursor-not-allowed disabled:opacity-35"
@@ -415,6 +408,7 @@ function BlockToolbar({
       </button>
       <button
         type="button"
+        aria-label="Перемістити вниз" title="Перемістити вниз"
         onClick={onMoveDown}
         disabled={!canMoveDown}
         className="focus-ring inline-flex size-10 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-white/80 disabled:cursor-not-allowed disabled:opacity-35"
@@ -423,33 +417,13 @@ function BlockToolbar({
       </button>
       <button
         type="button"
+        aria-label="Видалити" title="Видалити"
         onClick={onDelete}
         className="focus-ring inline-flex size-10 items-center justify-center rounded-full border border-rose-500/20 bg-rose-500/10 text-rose-100"
       >
         <Trash2 className="size-4" aria-hidden="true" />
       </button>
     </div>
-  );
-}
-
-function TextToolbarButton({
-  label,
-  icon: Icon,
-  onClick
-}: {
-  label: string;
-  icon: LucideIcon;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-200 transition hover:border-[rgba(40,178,158,0.24)] hover:bg-[rgba(40,178,158,0.12)]"
-    >
-      <Icon className="size-3.5" aria-hidden="true" />
-      {label}
-    </button>
   );
 }
 
@@ -467,43 +441,63 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
       .map((question, index) => normalizeQuizQuestion(question, index))
   );
   const [savedQuestionIds, setSavedQuestionIds] = useState(() => module.questions.map((question) => question.id));
-  const activeModuleRef = useRef(module.id);
-  useEffect(() => {
-    if (activeModuleRef.current === module.id) return;
-    activeModuleRef.current = module.id;
-    setTitle(module.title);
-    setDescription(module.description);
-    setDurationMin(String(module.durationMin));
-    setSortOrder(String(module.sortOrder));
-    setIsPublished(module.isPublished);
-    setCategoryId(String(module.categoryId));
-    setBlocks(normalizeModuleEditorBlocks(module.contentBlocks));
-    setQuizQuestions(module.questions.map(normalizeQuizQuestion));
-    setSavedQuestionIds(module.questions.map((question) => question.id));
-  }, [module]);
+  const [selected, setSelected] = useState(0);
+  const [revision, setRevision] = useState(0);
+  const [draft, setDraft] = useState<LessonDraft | null>(null);
+  const closePreview = useCallback(() => setDraft(null), []);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [draggedBlockIndex, setDraggedBlockIndex] = useState<number | null>(null);
-  const [dragOverBlockIndex, setDragOverBlockIndex] = useState<number | null>(null);
   const [isPending, startTransition] = useTransition();
-  const textAreaRefs = useRef<Record<number, HTMLTextAreaElement | null>>({});
+  const editor = useRef<HTMLElement>(null);
+  const studio = useRef<HTMLElement>(null);
+  const category = categories.find(option => option.id === Number(categoryId));
+  const snapshot = useMemo(() => JSON.stringify([title, description, durationMin, sortOrder, isPublished, categoryId,
+    blocks, quizQuestions]), [title, description, durationMin, sortOrder, isPublished, categoryId, blocks, quizQuestions]);
+  const [saved, setSaved] = useState(snapshot);
+  const dirty = saved !== snapshot;
 
-  const prettySize = useMemo(() => {
-    const raw = JSON.stringify(blocks);
-    return `${Math.max(1, Math.round(raw.length / 1024))} KB`;
-  }, [blocks]);
+  useEffect(() => {
+    if (!dirty) return;
+    function leave(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    function follow(event: MouseEvent) {
+      const link = event.target instanceof Element && event.target.closest("a");
+      if (!link || link.target === "_blank" || event.ctrlKey || event.metaKey || link.pathname === location.pathname) return;
+      if (!window.confirm("Є незбережені зміни. Вийти з редактора без збереження?")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    }
+    window.addEventListener("beforeunload", leave);
+    document.addEventListener("click", follow, true);
+    return () => {
+      window.removeEventListener("beforeunload", leave);
+      document.removeEventListener("click", follow, true);
+    };
+  }, [dirty]);
 
-  const productCardsCount = useMemo(
-    () =>
-      blocks.reduce((sum, block) => {
-        if (block.type !== "productCatalog") {
-          return sum;
-        }
+  function selectBlock(index: number) {
+    setSelected(index);
+    requestAnimationFrame(() => editor.current?.scrollIntoView({ block: "start" }));
+  }
 
-        return sum + block.products.length;
-      }, 0),
-    [blocks]
-  );
+  function mediaReady() {
+    if (!studio.current?.querySelector('.photo-editor[aria-busy="true"]')) return true;
+    setError("Дочекайтеся завантаження фото.");
+    return false;
+  }
+
+  function preview() {
+    if (!mediaReady()) return;
+    setError(null);
+    setDraft({
+      moduleId: module.id, categoryId: Number(categoryId), title, description, duration: Number(durationMin),
+      category: category?.name ?? "", brand: category?.brandName ?? "",
+      academy: !!category?.academy, blocks: prepareEditorBlocks(blocks)
+    });
+  }
 
   const quizQuestionsCount = quizQuestions.length;
   const learningGuide = blocks.find(block => block.learningGuide !== undefined)?.learningGuide;
@@ -521,16 +515,18 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
   }
 
   function updateBlockAt(index: number, updater: (block: ModuleContentBlock) => ModuleContentBlock) {
-    setBlocks((prev) => prev.map((block, currentIndex) => (currentIndex === index ? normalizeBlock(updater(block), currentIndex) : block)));
+    setBlocks((prev) => prev.map((block, currentIndex) => (currentIndex === index ? updater(block) : block)));
   }
 
   function replaceBlock(index: number, block: ModuleContentBlock) {
-    setBlocks((prev) => prev.map((item, currentIndex) => (currentIndex === index ? normalizeBlock({ ...block,
-      ...(item.learningGuide ? { learningGuide: item.learningGuide } : {}) }, currentIndex) : item)));
+    updateBlockAt(index, () => block);
   }
 
   function addBlock(type: ModuleBlockType) {
-    setBlocks((prev) => [...prev, createEmptyBlock(type)]);
+    if (!mediaReady()) return;
+    const block = createEmptyBlock(type);
+    setBlocks((prev) => [...prev, block]);
+    selectBlock(blocks.length);
   }
 
   function removeBlock(index: number) {
@@ -538,106 +534,25 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
       setError("Спершу додайте інший блок або приберіть навчальний супровід, щоб не втратити маршрут і джерела.");
       return;
     }
+    if (!mediaReady() || !window.confirm("Прибрати цей блок з уроку?")) return;
+    setRevision(n => n + 1);
+    setSelected(Math.max(0, Math.min(index, blocks.length - 2)));
     setBlocks((prev) => removeModuleEditorBlock(prev, index, module.id));
   }
 
   function moveBlock(index: number, direction: "up" | "down") {
-    setBlocks((prev) => {
-      const targetIndex = direction === "up" ? index - 1 : index + 1;
-
-      if (targetIndex < 0 || targetIndex >= prev.length) {
-        return prev;
-      }
-
-      const next = [...prev];
-      const [item] = next.splice(index, 1);
-      next.splice(targetIndex, 0, item);
-      return reorderModuleEditorBlocks(prev, next, module.id);
-    });
+    moveBlockToIndex(index, index + (direction === "up" ? -1 : 1));
   }
 
   function moveBlockToIndex(fromIndex: number, toIndex: number) {
+    if (!mediaReady() || toIndex < 0 || toIndex >= blocks.length || fromIndex === toIndex) return;
+    setRevision(n => n + 1);
+    setSelected(toIndex);
     setBlocks((prev) => {
-      if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0 || fromIndex >= prev.length || toIndex >= prev.length) {
-        return prev;
-      }
-
       const next = [...prev];
       const [item] = next.splice(fromIndex, 1);
       next.splice(toIndex, 0, item);
       return reorderModuleEditorBlocks(prev, next, module.id);
-    });
-  }
-
-  function withTextSelection(
-    index: number,
-    transform: (currentHtml: string, selectionStart: number, selectionEnd: number) => {
-      nextHtml: string;
-      nextSelectionStart: number;
-      nextSelectionEnd: number;
-    }
-  ) {
-    const textArea = textAreaRefs.current[index];
-    const block = blocks[index];
-
-    if (!textArea || !block || block.type !== "text") {
-      return;
-    }
-
-    const selectionStart = textArea.selectionStart ?? 0;
-    const selectionEnd = textArea.selectionEnd ?? selectionStart;
-    const result = transform(block.html, selectionStart, selectionEnd);
-
-    replaceBlock(index, {
-      ...block,
-      html: result.nextHtml
-    });
-
-    requestAnimationFrame(() => {
-      const target = textAreaRefs.current[index];
-
-      if (!target) {
-        return;
-      }
-
-      target.focus();
-      target.setSelectionRange(result.nextSelectionStart, result.nextSelectionEnd);
-    });
-  }
-
-  function wrapTextSelection(index: number, before: string, after: string, fallback: string) {
-    withTextSelection(index, (currentHtml, selectionStart, selectionEnd) => {
-      const selected = currentHtml.slice(selectionStart, selectionEnd);
-      const content = selected || fallback;
-      const replacement = `${before}${content}${after}`;
-      const nextHtml = currentHtml.slice(0, selectionStart) + replacement + currentHtml.slice(selectionEnd);
-      const nextSelectionStart = selectionStart + before.length;
-      const nextSelectionEnd = nextSelectionStart + content.length;
-
-      return {
-        nextHtml,
-        nextSelectionStart,
-        nextSelectionEnd
-      };
-    });
-  }
-
-  function insertListIntoText(index: number) {
-    withTextSelection(index, (currentHtml, selectionStart, selectionEnd) => {
-      const selected = currentHtml.slice(selectionStart, selectionEnd);
-      const source = selected || "Пункт 1\nПункт 2";
-      const lines = source
-        .split("\n")
-        .map((item) => item.trim())
-        .filter(Boolean);
-      const replacement = `<ul>\n${lines.map((line) => `  <li>${line}</li>`).join("\n")}\n</ul>`;
-      const nextHtml = currentHtml.slice(0, selectionStart) + replacement + currentHtml.slice(selectionEnd);
-
-      return {
-        nextHtml,
-        nextSelectionStart: selectionStart,
-        nextSelectionEnd: selectionStart + replacement.length
-      };
     });
   }
 
@@ -647,7 +562,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
         return block;
       }
 
-      return normalizeBlock(updater(block), index);
+      return updater(block);
     });
   }
 
@@ -659,7 +574,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
     updateCatalogBlock(blockIndex, (block) => ({
       ...block,
       products: block.products.map((product, currentIndex) =>
-        currentIndex === productIndex ? normalizeProduct(updater(product), currentIndex) : product
+        currentIndex === productIndex ? updater(product) : product
       )
     }));
   }
@@ -672,6 +587,8 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
   }
 
   function removeCatalogProduct(blockIndex: number, productIndex: number) {
+    if (!mediaReady() || !window.confirm("Прибрати модель разом з усіма її кольорами?")) return;
+    setRevision(n => n + 1);
     setBlocks(previous => {
       const block = previous[blockIndex];
       if (!block || block.type !== "productCatalog") return previous;
@@ -681,6 +598,8 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
   }
 
   function moveCatalogProduct(blockIndex: number, productIndex: number, direction: "up" | "down") {
+    if (!mediaReady()) return;
+    setRevision(n => n + 1);
     setBlocks(previous => {
       const block = previous[blockIndex];
       if (!block || block.type !== "productCatalog") return previous;
@@ -729,6 +648,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
   }
 
   function removeCatalogColor(blockIndex: number, productIndex: number, colorIndex: number) {
+    if (!mediaReady() || !window.confirm("Прибрати цей колір?")) return;
     updateCatalogProduct(blockIndex, productIndex, (product) => {
       const filtered = product.colors.filter((_, currentIndex) => currentIndex !== colorIndex);
 
@@ -842,6 +762,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
   }
 
   function saveModule() {
+    if (!mediaReady()) return;
     const guides = blocks.filter(block => Object.hasOwn(block, "learningGuide"));
     if (guides.length > 1 || guides.some(block => !parseLearningGuide(block.learningGuide, module.id))) {
       setError("Перевірте навчальний супровід: потрібні коректна дата, 1–3 цілі, заповнені поля, HTTPS-посилання й переходи в межах цього модуля. Супровід має бути лише в одному блоці.");
@@ -863,13 +784,14 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ entity: "module", id: module.id, categoryId: Number(categoryId), title: title.trim(),
             description: description.trim(), durationMin: Number(durationMin), sortOrder: Number(sortOrder),
-            isPublished, contentBlocks: blocks, ...(quizzesEnabled && { questions, deletedQuestionIds }) })
+            isPublished, contentBlocks: prepareEditorBlocks(blocks), ...(quizzesEnabled && { questions, deletedQuestionIds }) })
         });
         if (quizzesEnabled && data.questions) {
           const ids = new Map(submittedDrafts.map((question, index) => [question.clientId, data.questions?.[index]?.id]));
           setQuizQuestions((current) => current.map((question) => ids.get(question.clientId) === undefined ? question : { ...question, id: ids.get(question.clientId) }));
           setSavedQuestionIds(data.questionIds ?? data.questions.map((question) => question.id));
         }
+        setSaved(snapshot);
         setNotice(quizzesEnabled ? "Модуль і тест оновлено" : "Модуль оновлено");
         router.refresh();
       } catch (requestError) {
@@ -891,105 +813,43 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
   }
 
   return (
-    <section className="space-y-4">
-      <LearningGuideEditor value={learningGuide} moduleId={module.id} blocks={blocks} onChange={updateLearningGuide} />
-      <section className="card relative overflow-hidden px-5 py-6 sm:px-6 sm:py-7 xl:px-8 xl:py-8">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(40,178,158,0.16),transparent_26%),linear-gradient(145deg,rgba(255,255,255,0.04),transparent_54%)]" />
+    <section className="lesson-studio" ref={studio}>
+      <header className="studio-heading">
+        <Link href="/admin/content"><ChevronLeft size={16} />Матеріали</Link>
+        <h1>{title || "Урок без назви"}</h1>
+        <p>{category?.brandName} · {category?.name} · {durationMin || 0} хв · {isPublished ? "Опубліковано" : "Чернетка"}</p>
+      </header>
 
-        <div className="relative grid gap-6 xl:grid-cols-[minmax(0,1fr)_auto] xl:items-start">
-          <div>
-            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-500">
-              <Link href="/admin" className="underline">
-                Адмін-панель
-              </Link>
-              <span>/</span>
-              <span className="text-slate-300">Редактор модуля</span>
-            </div>
-
-            <span className="portal-chip mt-5 inline-flex">Візуальний редактор матеріалу</span>
-            <h1 className="portal-page-title mt-4">{module.title}</h1>
-            <p className="portal-subtitle mt-3 max-w-3xl">
-              Додавайте текст, відео, PDF, зображення та картки товарів. Перед публікацією перевірте вигляд уроку.
-            </p>
-
-            <div className="mt-5 flex flex-wrap gap-2">
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
-                ID модуля: {module.id}
-              </span>
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
-                {blocks.length} блоків
-              </span>
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
-                {productCardsCount} товарних карток
-              </span>
-              {quizzesEnabled && <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
-                {quizQuestionsCount} питань у тесті
-              </span>}
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
-                Обсяг структури: {prettySize}
-              </span>
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
-                Статус: {isPublished ? "Опубліковано" : "Чернетка"}
-              </span>
-            </div>
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
-            <Link
-              href={`/module/${module.id}`}
-              className="focus-ring inline-flex w-full items-center justify-center gap-2 rounded-[20px] border border-white/10 bg-white/[0.025] px-4 py-3 text-sm font-medium text-white/90 transition hover:bg-white/[0.04]"
-            >
-              <Eye className="size-4" aria-hidden="true" />
-              Переглянути матеріал
-            </Link>
-            {quizzesEnabled && <Link
-              href={`/module/${module.id}/quiz`}
-              className="focus-ring inline-flex w-full items-center justify-center gap-2 rounded-[20px] border border-white/10 bg-white/[0.025] px-4 py-3 text-sm font-medium text-white/90 transition hover:bg-white/[0.04]"
-            >
-              <TestTube2 className="size-4" aria-hidden="true" />
-              Відкрити тест
-            </Link>}
-            <button
-              type="button"
-              onClick={deleteModule}
-              disabled={isPending}
-              className="focus-ring inline-flex w-full items-center justify-center gap-2 rounded-[20px] border border-rose-500/20 bg-rose-500/10 px-4 py-3 text-sm font-medium text-rose-100 transition hover:bg-rose-500/16 disabled:opacity-60"
-            >
-              {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Trash2 className="size-4" aria-hidden="true" />}
-              Видалити модуль
-            </button>
-          </div>
+      <div className="studio-toolbar">
+        <div className="studio-actions">
+          <span role="status" data-dirty={dirty}>{isPending ? "Зберігаємо…" : dirty ? "Є незбережені зміни" : notice || "Зміни збережено"}</span>
+          <button type="button" onClick={preview}><Eye size={17} />Перегляд</button>
+          <button type="button" disabled={isPending} onClick={saveModule} className="studio-save">
+            {isPending ? <Loader2 className="animate-spin" size={17} /> : <Save size={17} />}Зберегти
+          </button>
         </div>
-      </section>
-
-      <section className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] xl:items-start">
-        <article className="card xl:order-2 xl:self-start xl:sticky xl:top-24 p-5 sm:p-6">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
-              <Save className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Налаштування модуля</p>
-              <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">{quizzesEnabled ? "Метадані та тест" : "Основні відомості"}</h2>
-            </div>
-          </div>
-
+        {error && <div role="alert">{error}
+          <button type="button" aria-label="Закрити повідомлення" onClick={() => setError(null)}><X size={18} /></button>
+        </div>}
+      </div>
+      <details className="studio-settings">
+        <summary><Settings2 size={18} /> Налаштування уроку</summary>
           <div className="mt-5 grid gap-3">
             <input
-              value={title}
+              aria-label="Назва модуля" value={title}
               onChange={(event) => setTitle(event.target.value)}
               placeholder="Назва модуля"
               className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-slate-500"
             />
             <textarea
-              value={description}
+              aria-label="Опис модуля" value={description}
               onChange={(event) => setDescription(event.target.value)}
               placeholder="Опис модуля"
               rows={5}
               className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-slate-500"
             />
             <select
-              value={categoryId}
+              aria-label="Категорія" value={categoryId}
               onChange={(event) => setCategoryId(event.target.value)}
               className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white"
             >
@@ -999,7 +859,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                 </option>
               ))}
             </select>
-            <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-1">
+            <div className="grid gap-3 sm:grid-cols-2">
               <label className="grid gap-2 text-sm text-slate-300">
                 <span>Тривалість (хв)</span>
                 <input
@@ -1020,7 +880,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                   className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white"
                 />
               </label>
-              <label className="inline-flex items-center gap-3 rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-slate-300 sm:col-span-2 xl:col-span-1">
+              <label className="inline-flex items-center gap-3 rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-slate-300 sm:col-span-2">
                 <input
                   type="checkbox"
                   checked={isPublished}
@@ -1031,154 +891,50 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
               </label>
             </div>
           </div>
+        <div className="studio-links">
+          <Link href={`/module/${module.id}`} target="_blank">Відкрити збережену версію</Link>
+          <button type="button" disabled={isPending} onClick={deleteModule}>Видалити урок</button>
+        </div>
+      </details>
+      <LearningGuideEditor value={learningGuide} moduleId={module.id} blocks={blocks} onChange={updateLearningGuide} />
 
-          <button
-            type="button"
-            onClick={saveModule}
-            disabled={isPending}
-            className="focus-ring mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
-          >
-            {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
-            {quizzesEnabled ? "Зберегти модуль і тест" : "Зберегти модуль"}
-          </button>
-
-          {notice ? <p className="mt-4 text-sm text-emerald-300">{notice}</p> : null}
-          {error ? <p className="mt-2 text-sm text-rose-300">{error}</p> : null}
-        </article>
-
-        <article className="card xl:order-1 p-5 sm:p-6">
-          <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
+      <section className="studio-grid">
+        <aside className="studio-plan">
+          <h2>План уроку <span>{blocks.length}</span></h2>
+          <LessonOutline blocks={blocks} selected={selected} labels={blockLabels} move={moveBlockToIndex}
+            select={index => { if (mediaReady()) selectBlock(index); }} />
+          <details className="studio-add" open={blocks.length === 0}>
+            <summary><Plus size={17} />Додати блок</summary>
             <div>
-              <div className="flex items-center gap-3">
-                <div className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
-                  <PackagePlus className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                </div>
-                <div>
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Конструктор блоків</p>
-                  <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">Матеріал модуля</h2>
-                </div>
-              </div>
-              <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600">
-                Додавайте розділи, змінюйте їхній порядок і перевіряйте, як виглядатиме готовий урок.
-              </p>
+              {BLOCK_OPTIONS.map(({ type, label, icon: Icon, description }) => (
+                <button key={type} type="button" title={description} onClick={event => {
+                  const menu = event.currentTarget.closest("details");
+                  if (menu) menu.open = false;
+                  addBlock(type);
+                }}><Icon size={16} />{label}</button>
+              ))}
             </div>
-
-            <div className="w-full rounded-full border border-white/[0.08] bg-[rgba(8,9,10,0.28)] px-3 py-1.5 text-center text-xs font-semibold text-slate-500 sm:w-auto">
-              Візуальний режим
-            </div>
-          </div>
-
-          <div className="mt-5 rounded-[28px] border border-white/[0.08] bg-[rgba(8,9,10,0.22)] p-4 sm:p-5">
-            <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
-              {BLOCK_OPTIONS.map((option) => {
-                const Icon = option.icon;
-
-                return (
-                  <button
-                    key={option.type}
-                    type="button"
-                    onClick={() => addBlock(option.type)}
-                    className="focus-ring h-full rounded-[24px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,9,10,0.08))] p-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
-                  >
-                    <div className="inline-flex size-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.03]">
-                      <Icon className="size-4 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                    </div>
-                    <p className="mt-3 font-medium text-slate-100">{option.label}</p>
-                    <p className="mt-2 text-sm leading-6 text-slate-500">{option.description}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="mt-6 space-y-4">
-            {blocks.length === 0 ? (
-              <div className="rounded-[28px] border border-dashed border-white/[0.08] bg-[rgba(8,9,10,0.2)] px-6 py-12 text-center text-sm text-slate-500">
-                У модулі ще немає блоків. Почніть із відео, тексту або каталогу товарів.
-              </div>
-            ) : null}
-
+          </details>
+        </aside>
+        <article ref={editor} className="studio-page">
+          {blocks.length === 0 && <p>Додайте перший блок у плані уроку.</p>}
+          <div>
             {blocks.map((block, index) => {
-              const blockMeta = getBlockMeta(block.type);
-              const BlockIcon = blockMeta.icon;
-              const isDropTarget = dragOverBlockIndex === index && draggedBlockIndex !== null && draggedBlockIndex !== index;
-              const isDraggedBlock = draggedBlockIndex === index;
-
+              if (index !== selected) return null;
               return (
-                <section
-                  key={`${block.type}-${index}`}
-                  onDragOver={(event) => {
-                    event.preventDefault();
-                    setDragOverBlockIndex(index);
-                  }}
-                  onDrop={(event) => {
-                    event.preventDefault();
-
-                    if (draggedBlockIndex === null) {
-                      return;
-                    }
-
-                    moveBlockToIndex(draggedBlockIndex, index);
-                    setDraggedBlockIndex(null);
-                    setDragOverBlockIndex(null);
-                  }}
-                  onDragEnd={() => {
-                    setDraggedBlockIndex(null);
-                    setDragOverBlockIndex(null);
-                  }}
-                  className={`overflow-hidden rounded-[30px] border p-5 shadow-[0_18px_40px_rgba(0,0,0,0.18)] transition ${
-                    isDropTarget
-                      ? "border-[rgba(40,178,158,0.36)] bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
-                      : isDraggedBlock
-                        ? "border-white/15 bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.02))] opacity-80"
-                        : "border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(8,9,10,0.14))]"
-                  }`}
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.06] pb-5">
-                    <div className="flex min-w-0 items-center gap-3">
-                      <div
-                        draggable
-                        onDragStart={(event) => {
-                          setDraggedBlockIndex(index);
-                          setDragOverBlockIndex(index);
-                          event.dataTransfer.effectAllowed = "move";
-                          event.dataTransfer.setData("text/plain", String(index));
-                        }}
-                        onDragEnd={() => {
-                          setDraggedBlockIndex(null);
-                          setDragOverBlockIndex(null);
-                        }}
-                        className="focus-ring inline-flex size-11 shrink-0 cursor-grab items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.03] text-slate-300 active:cursor-grabbing"
-                        title="Перетягніть блок"
-                      >
-                        <GripVertical className="size-5" aria-hidden="true" />
-                      </div>
-                      <div className="inline-flex size-12 shrink-0 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.03]">
-                        <BlockIcon className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                      </div>
-                      <div className="min-w-0">
-                        <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">
-                          Блок {index + 1} · {blockMeta.label}
-                        </p>
-                        <p className="mt-2 text-base font-medium text-slate-100">{block.title || "Без назви"}</p>
-                      </div>
-                    </div>
-
-                    <BlockToolbar
-                      canMoveUp={index > 0}
-                      canMoveDown={index < blocks.length - 1}
-                      onMoveUp={() => moveBlock(index, "up")}
-                      onMoveDown={() => moveBlock(index, "down")}
-                      onDelete={() => removeBlock(index)}
-                    />
+                <section key={`${revision}-${block.type}-${index}`}>
+                  <div className="studio-block-head">
+                    <h2>{blockLabels.get(block.type)} <small>{index + 1} / {blocks.length}</small></h2>
+                    <BlockToolbar canMoveUp={index > 0} canMoveDown={index < blocks.length - 1}
+                      onMoveUp={() => moveBlock(index, "up")} onMoveDown={() => moveBlock(index, "down")}
+                      onDelete={() => removeBlock(index)} />
                   </div>
-
-                  <div className="mt-5 rounded-[24px] border border-white/[0.06] bg-[rgba(8,9,10,0.2)] p-4 sm:p-5">
+                  <div className="mt-4">
                     <div className="grid gap-3">
                     <input
                       value={block.title}
                       onChange={(event) => replaceBlock(index, { ...block, title: event.target.value })}
-                      placeholder="Заголовок блоку"
+                      aria-label="Заголовок блоку" placeholder="Заголовок блоку"
                       className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-slate-500"
                     />
 
@@ -1212,7 +968,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                     ) : null}
 
                     {block.type === "image" ? (
-                      <div className="grid gap-3 md:grid-cols-2 md:items-start">
+                      <div className="grid gap-3 ">
                         <AdminImageField
                           value={block.url}
                           onChange={(nextUrl) => replaceBlock(index, { ...block, url: nextUrl })}
@@ -1228,61 +984,9 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                       </div>
                     ) : null}
 
-                    {block.type === "text" ? (
-                      <div>
-                        <div className="mb-3 flex flex-wrap gap-2">
-                          <TextToolbarButton
-                            label="H3"
-                            icon={Heading3}
-                            onClick={() => wrapTextSelection(index, "<h3>", "</h3>", "Підзаголовок")}
-                          />
-                          <TextToolbarButton
-                            label="Жирний"
-                            icon={Bold}
-                            onClick={() => wrapTextSelection(index, "<strong>", "</strong>", "Важливий акцент")}
-                          />
-                          <TextToolbarButton
-                            label="Цитата"
-                            icon={Quote}
-                            onClick={() =>
-                              wrapTextSelection(index, "<blockquote><p>", "</p></blockquote>", "Цитата або важливе пояснення")
-                            }
-                          />
-                          <TextToolbarButton
-                            label="Список"
-                            icon={ListChecks}
-                            onClick={() => insertListIntoText(index)}
-                          />
-                          <TextToolbarButton
-                            label="Абзац"
-                            icon={FileText}
-                            onClick={() => wrapTextSelection(index, "<p>", "</p>", "Новий абзац")}
-                          />
-                        </div>
-                        <textarea
-                          ref={(element) => {
-                            textAreaRefs.current[index] = element;
-                          }}
-                          value={block.html}
-                          onChange={(event) => replaceBlock(index, { ...block, html: event.target.value })}
-                          rows={10}
-                          className="focus-ring min-h-[240px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
-                          spellCheck={false}
-                        />
-                        <p className="mt-2 text-xs leading-6 text-slate-500">
-                          Для цього блоку можна вставляти як звичайний текст, так і HTML на кшталт <code>{"<p>"}</code>, <code>{"<h3>"}</code>, <code>{"<ul>"}</code>.
-                        </p>
-                        <div className="mt-4 rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.32)] p-4">
-                          <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Живий перегляд</p>
-                          <div
-                            className="mt-4 text-sm leading-7 text-slate-200 [&_blockquote]:border-l-2 [&_blockquote]:border-[rgba(40,178,158,0.4)] [&_blockquote]:pl-4 [&_blockquote]:italic [&_h3]:mb-3 [&_h3]:mt-6 [&_h3]:font-[var(--font-heading)] [&_h3]:text-2xl [&_li]:mb-1 [&_p]:mb-4 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5"
-                            dangerouslySetInnerHTML={{
-                              __html: block.html || "<p>Додайте текст, щоб побачити попередній перегляд.</p>"
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ) : null}
+                    {block.type === "text" && (
+                      <LessonTextEditor value={block.html} onChange={html => replaceBlock(index, { ...block, html })} />
+                    )}
 
                     {block.type === "facts" ? (
                       <div>
@@ -1318,9 +1022,9 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
 
                         {block.products.map((product, productIndex) => (
                           <details
-                            key={`${product.slug}-${productIndex}`}
-                            open
-                            className="rounded-[24px] bg-[rgba(8,9,10,0.3)] p-4 ring-1 ring-inset ring-white/[0.06]"
+                            key={productIndex}
+                            open={block.products.length === 1}
+                            className="studio-model rounded-[24px] bg-[rgba(8,9,10,0.3)] p-4 ring-1 ring-inset ring-white/[0.06]"
                           >
                             <summary className="flex cursor-pointer list-none flex-col gap-3 border-b border-white/[0.06] pb-4 sm:flex-row sm:items-center sm:justify-between">
                               <div className="min-w-0">
@@ -1435,7 +1139,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                                 <div className="mt-4 overflow-hidden rounded-[22px] bg-[rgba(8,9,10,0.2)] ring-1 ring-inset ring-white/[0.06]">
                                   {product.colors.map((color, colorIndex) => (
                                     <div
-                                      key={`${product.slug}-color-${colorIndex}`}
+                                      key={colorIndex}
                                       className={`${colorIndex > 0 ? "border-t border-white/[0.06]" : ""} px-4 py-4`}
                                     >
                                       <div className="grid gap-3 lg:grid-cols-[0.8fr_1.2fr] lg:items-start">
@@ -1818,6 +1522,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
           </details>}
         </article>
       </section>
+      {draft && <LessonPreviewDialog draft={draft} onClose={closePreview} />}
     </section>
   );
 }

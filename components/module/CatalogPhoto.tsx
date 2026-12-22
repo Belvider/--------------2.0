@@ -11,7 +11,9 @@ export function CatalogPhoto({ src, alt, priority }: { src: string; alt: string;
       priority={priority}
       width={imageFrame?.naturalWidth ?? 560}
       height={imageFrame?.naturalHeight ?? 560}
-      unoptimized
+      data-lesson-photo={src}
+      sizes="(max-width: 680px) 88vw, 560px"
+      unoptimized={!src.startsWith("/materials/")}
       className={imageFrame ? styles.framedProductImage : styles.productImage}
       style={imageFrame ? {
         width: `${imageFrame.naturalWidth / imageFrame.width * 100}%`,

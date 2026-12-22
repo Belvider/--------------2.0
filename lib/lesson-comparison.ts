@@ -27,6 +27,12 @@ export function lessonModels(moduleId: number, blocks: ModuleContentBlock[]): Le
   });
 }
 
+export function lessonCatalog(catalogId: number, blocks: ModuleContentBlock[]) {
+  const firstCatalog = blocks.findIndex(block => block.type === "productCatalog" && block.products.length);
+  const productCount = blocks.reduce((count, block) => count + (block.type === "productCatalog" ? block.products.length : 0), 0);
+  return { catalogId, models: lessonModels(catalogId, blocks), firstCatalog, productCount };
+}
+
 export function initialPair(models: LessonModel[]): [number, number] {
   const pro = models.findIndex(m => /^iPhone 18 Pro\b/i.test(m.title));
   const duo = models.findIndex(m => /^iPhone Duo\b/i.test(m.title));

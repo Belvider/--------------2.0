@@ -150,3 +150,38 @@ test('valid guide JSON round trips through PATCH and POST; legacy modules and ro
   assert.equal((await denied.send(blocks, 'POST')).status, 403);
   assert.deepEqual(denied.writes, []);
 });
+
+
+test('editor keeps trailing lines while typing, and saves a cleaned copy with all product metadata', () => {
+  const lines = helpers.splitLines('Перший пункт\n\n Другий пункт \n');
+  assert.deepEqual(lines, ['Перший пункт', '', ' Другий пункт ', '']);
+  const input = [{ type: 'productCatalog', title: 'Варіанти', products: [
+    { ...product('PS5'), variantType: 'model', family: 'Sony', summary: 'Опис', colors: [
+      { label: 'Модель', imageUrl: '/photo.webp', caption: 'Консоль', default: true }
+    ] }
+  ], learningGuide: guide() }];
+  const draft = helpers.normalizeModuleEditorBlocks(input);
+  assert.deepEqual(draft, input);
+  draft[0].products[0].overview = lines;
+  draft[0].products[0].highlights = lines;
+  draft.push({ type: 'facts', title: 'Факти', items: lines });
+  const [catalog, facts] = helpers.prepareEditorBlocks(draft);
+  assert.deepEqual(facts.items, ['Перший пункт', 'Другий пункт']);
+  assert.deepEqual(catalog.products[0].overview, facts.items);
+  assert.deepEqual(catalog.products[0].highlights, facts.items);
+  assert.equal(catalog.products[0].variantType, 'model');
+  assert.deepEqual(catalog.learningGuide, guide());
+  assert.equal(draft[1].items.length, 4);
+  assert.deepEqual(input[0].products[0].overview, []);
+});
+
+test('lazy inline photos keep explicit hints, links and search anchors', () => {
+  const { prepareSearchableHtml } = require('../lib/content-anchors.ts');
+  const { html, fragments } = prepareSearchableHtml(
+    '<p>Тема</p><img src="/one.png" /><p>Опис</p><img loading="eager" decoding="sync" src="/two.png">',
+    'module-1-topic-1'
+  );
+  assert.match(html, /<img loading="lazy" decoding="async" src="\/one.png"/);
+  assert.match(html, /<img loading="eager" decoding="sync" src="\/two.png">/);
+  assert.deepEqual(fragments.map(part => part.text), ['Тема', 'Опис']);
+});

@@ -28,6 +28,7 @@ import { CatalogSearch } from "./CatalogSearch";
 import styles from "./ModuleViewer.module.css";
 
 type ModuleViewerProps = {
+  preview?: boolean;
   withPhotoNotes?: boolean;
   moduleId: number;
   blocks: ModuleContentBlock[];
@@ -455,7 +456,8 @@ const LessonBlock = memo(function LessonBlock({ block, anchor, requestedAnchor, 
         <figure className={styles.lessonFigure}>
           <button data-photo-preview type="button" className={`focus-ring ${styles.illustration}`}
             aria-label={`Роздивитися фото — ${block.title}`} aria-haspopup="dialog">
-            <Image src={block.url} alt={block.title} width={960} height={600} unoptimized />
+            <Image src={block.url} data-lesson-photo={block.url} alt={block.title} width={960} height={600}
+            sizes="(max-width: 1000px) 92vw, 960px" unoptimized={!block.url.startsWith("/materials/")} />
             <span className={styles.expandIcon}><Expand size={18} aria-hidden="true" /></span>
           </button>
           {caption && caption.trim() !== block.title.trim() && <figcaption>{caption}</figcaption>}
@@ -545,7 +547,8 @@ const LessonBlock = memo(function LessonBlock({ block, anchor, requestedAnchor, 
   return <p className="text-sm text-slate-400">Не вдалося відкрити матеріал. Повідомте адміністратора.</p>;
 });
 
-export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz, hero, readerId, version, serverSeen, resumeTarget, nextLesson, withPhotoNotes }: ModuleViewerProps) {
+export function ModuleViewer({ preview = false, moduleId, blocks, initialProgressPct, hasQuiz, hero, readerId: accountId, version, serverSeen, resumeTarget, nextLesson, withPhotoNotes }: ModuleViewerProps) {
+  const readerId = preview ? undefined : accountId;
   const router = useRouter();
   const learningGuide = useMemo(() => getModuleLearningGuide(blocks, moduleId), [blocks, moduleId]);
   const hasCatalog = blocks.some(block => block.type === "productCatalog");
@@ -823,7 +826,7 @@ export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz, he
   const canTakeQuiz = hasQuiz && (hero?.completed || (progressPct >= 100 && savedProgressPct >= 100));
 
   useEffect(() => {
-    if (readyModuleId !== moduleId || progressPct <= initialProgressPct || progressPct <= savedProgressPct) return;
+    if (preview || readyModuleId !== moduleId || progressPct <= initialProgressPct || progressPct <= savedProgressPct) return;
     let active = true;
     // Start the write immediately so leaving a short section cannot cancel it.
     // The server serializes writes and preserves the highest saved percentage.
@@ -846,7 +849,7 @@ export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz, he
     }).finally(() => { if (active) setIsSaving(false); });
 
     return () => { active = false; };
-  }, [moduleId, progressPct, initialProgressPct, router, retrySave, readyModuleId, savedProgressPct, version, blocks.length, seenBlockIndexes]);
+  }, [preview, moduleId, progressPct, initialProgressPct, router, retrySave, readyModuleId, savedProgressPct, version, blocks.length, seenBlockIndexes]);
 
   const firstUnread = blocks.findIndex((_, index) => !seenBlockIndexes.has(index));
   const resume = firstUnread >= 0 && (progressPct > 0 || !!resumeTarget) && progressPct < 100;
@@ -935,7 +938,7 @@ export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz, he
           <LearningGuideOverview guide={learningGuide} moduleId={moduleId} />
           <LearningGuideResources guide={learningGuide} moduleId={moduleId} />
         </div>}
-        {blocks.length > 0 && <footer className={styles.finish}>
+        {!preview && blocks.length > 0 && <footer className={styles.finish}>
           {saveError ? <div role="alert" className="text-rose-200">
             {saveError}
             <button type="button" onClick={() => setRetrySave(value => value + 1)} disabled={isSaving}

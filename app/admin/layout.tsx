@@ -1,4 +1,5 @@
 import "@/styles/admin.css";
+import "@/styles/editor.css";
 import { AdminShell } from "@/components/admin/AdminShell";
 import { requireAdminOrManagerPageUser } from "@/lib/guards";
 

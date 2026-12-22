@@ -1,4 +1,4 @@
-﻿import { quizzesEnabled } from "@/lib/lesson-mode";
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import { notFound } from "next/navigation";
 import { AdminModuleEditor } from "@/components/admin/AdminModuleEditor";
 import { requireAdminPageUser } from "@/lib/guards";
@@ -50,6 +50,7 @@ export default async function AdminModuleEditorPage({ params }: PageProps) {
         name: true,
         brand: {
           select: {
+            slug: true,
             name: true
           }
         }
@@ -64,10 +65,12 @@ export default async function AdminModuleEditorPage({ params }: PageProps) {
   return (
     <>
       <AdminModuleEditor
+        key={learningModule.id}
         module={learningModule}
         categories={categories.map((category) => ({
           id: category.id,
           name: category.name,
+          academy: category.brand.slug === "pineapple-academy",
           brandName: category.brand.name
         }))}
       />

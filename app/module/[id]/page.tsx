@@ -1,7 +1,7 @@
 import { quizzesEnabled } from "@/lib/lesson-mode";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowDownRight, BookOpenCheck, ChevronRight, Clock3, Layers3 } from "lucide-react";
+import { ChevronRight } from "lucide-react";
 import { getModuleBlockAnchor, getProductAnchor } from "@/lib/content-anchors";
 import { PortalShell } from "@/components/PortalShell";
 import { ModuleArtwork } from "@/components/home/ModuleArtwork";
@@ -11,11 +11,12 @@ import { readingKey, readState, resumePlace, seenAtProgress } from "@/lib/readin
 import { prisma } from "@/lib/prisma";
 import { ModuleViewer } from "@/components/module/ModuleViewer";
 import { requireAuthPageUser } from "@/lib/guards";
-import { getReadingBlocks, parseModuleContentBlocks } from "@/lib/module-content";
+import { getReadingBlocks } from "@/lib/module-content";
 import { getProgressStatusLabel } from "@/lib/progress";
-import { getModuleDetails, getNextReadingLesson, getOtherPublishedLessons } from "@/lib/queries";
-import { lessonModels } from "@/lib/lesson-comparison";
-import styles from "@/components/module/ModuleViewer.module.css";
+import { getModuleDetails, getNextReadingLesson } from "@/lib/queries";
+import { companionCatalog } from "@/lib/companion-catalog";
+import { lessonCatalog } from "@/lib/lesson-comparison";
+import { LessonHeading } from "@/components/module/LessonHeading";
 
 type PageProps = {
   params: Promise<{ id: string }>;
@@ -47,25 +48,15 @@ export default async function ModulePage({ params }: PageProps) {
   const blocks = getReadingBlocks(learningModule.contentBlocks);
   // Use the original catalog in this lesson or its published companion.
   // A comparison never replaces a block or contributes to reading progress.
-  let models = lessonModels(moduleId, blocks);
-  let catalogId = moduleId;
-  let catalogBlocks = blocks;
+  const ownCatalog = lessonCatalog(moduleId, blocks);
   // Prepare the next link with the lesson. Rendering it after the save should
   // not depend on a second page request completing successfully.
   const [related, nextLesson] = await Promise.all([
-    blocks.length && models.length < 2 ? getOtherPublishedLessons(learningModule.categoryId, moduleId) : [],
+    blocks.length && ownCatalog.models.length < 2 ? companionCatalog(learningModule.categoryId, moduleId) : null,
     blocks.length && !quizzesEnabled ? getNextReadingLesson(learningModule.category.brandId, moduleId, user.id) : null
   ]);
-  for (const other of related) {
-    const otherBlocks = parseModuleContentBlocks(other.contentBlocks);
-    const options = lessonModels(other.id, otherBlocks);
-    if (options.length >= 2) {
-      models = options;
-      catalogBlocks = otherBlocks;
-      catalogId = other.id;
-      break;
-    }
-  }
+  const catalog = related ?? ownCatalog;
+  const { models, catalogId } = catalog;
   const progress = learningModule.progresses[0];
   const progressPct = progress?.progressPct ?? 0;
   const version = learningModule.updatedAt.toISOString();
@@ -81,12 +72,6 @@ export default async function ModulePage({ params }: PageProps) {
   const { category, title } = learningModule;
   const hasHotspots = category.brand.name === "Apple" && ["iPhone", "AirPods", "Apple Watch"].includes(category.name);
   const gallery = !hasHotspots && models.length >= 2;
-  const split = title.indexOf(": ");
-  const topicForm = new Intl.PluralRules("uk").select(blocks.length);
-  const firstCatalog = catalogBlocks.findIndex(block => block.type === "productCatalog" && block.products.length);
-  const productCount = catalogBlocks.reduce((count, block) => count + (block.type === "productCatalog" ? block.products.length : 0), 0);
-  const catalogHref = firstCatalog < 0 ? undefined
-    : `${catalogId === moduleId ? "" : "/module/" + catalogId}#${getModuleBlockAnchor(catalogId, firstCatalog)}`;
 
   return (
     <PortalShell user={user} showScrollToTop={false}>
@@ -124,24 +109,8 @@ export default async function ModulePage({ params }: PageProps) {
             initialStatus: progressStatusLabel,
             catalog: models.length >= 2 ? { models, catalogId } : undefined,
             completed: progress?.status === "COMPLETED",
-            details: (
-              <>
-                <div className={styles.lessonMeta}>
-                  <span><Clock3 size={15} aria-hidden="true" />{learningModule.durationMin} хв</span>
-                  <span><Layers3 size={15} aria-hidden="true" />{blocks.length} {topicForm === "one" ? "тема" : topicForm === "few" ? "теми" : "тем"}</span>
-                  {catalogHref && <a className={`focus-ring ${styles.allModels}`} href={catalogHref}>
-                    Усі моделі · {productCount} <ArrowDownRight size={16} aria-hidden="true" />
-                  </a>}
-                  {hasQuiz && <span><BookOpenCheck size={15} aria-hidden="true" />Запитань у тесті {learningModule.questions.length}</span>}
-                </div>
-                <h1 className="portal-page-title" data-long={title.length > 54 || undefined}>
-                  {split > 0 && split <= 32 && split + 2 < title.length
-                    ? <>{title.slice(0, split)}<span className="sr-only">: </span><span className={styles.titleLine}>{title.slice(split + 2)}</span></>
-                    : title}
-                </h1>
-                {learningModule.description && <p className="portal-subtitle">{learningModule.description}</p>}
-              </>
-            ),
+            details: <LessonHeading title={title} description={learningModule.description} duration={learningModule.durationMin}
+              topics={blocks.length} questions={hasQuiz ? learningModule.questions.length : 0} moduleId={moduleId} catalog={catalog} />,
             artwork: gallery ? null : (
               <ModuleArtwork brand={learningModule.category.brand.name} category={learningModule.category.name} title={learningModule.title} featured />
             ),
