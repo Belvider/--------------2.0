@@ -20,7 +20,7 @@ const arrivals = [
   "[data-profile] > section", "[data-lesson-topic] article[data-material-anchor]",
   "[data-lesson-topic] > :first-child > h2", "[data-lesson-topic] figure"
 ].join(",");
-const scenes = "[data-hero-art], .login-stage, .account-art";
+const scenes = "[data-hero-art], .account-art";
 const interactive = ".collection-tile,.directory-card,.lesson-row,[data-direction],[data-feature],.collection-hero,.login-stage,.directory-hero,[data-recommendation]";
 
 // Keep the first paint and deep links immediately readable. Only animate

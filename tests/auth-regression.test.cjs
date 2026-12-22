@@ -187,6 +187,28 @@ function text(tree) {
   return [].concat(tree.props?.children ?? []).map(text).join('');
 }
 
+test('login keeps the device preview alongside the form without a second product gallery', () => {
+  const { AuthShell } = source('components/auth/AuthShell.tsx', {
+    '@/components/SiteMotion': { MotionSwitch: () => null },
+    '@/lib/motion': { useMotionSetting: () => true },
+    '@/components/LightSweep': { LightSweep: () => null },
+    '@/components/BrandMark': { BrandMark: () => null },
+    './auth.css': {}, './login.css': {}
+  });
+  const LoginForm = () => null;
+  const LessonShowcase = () => null;
+  const { default: login } = source('app/(auth)/login/page.tsx', {
+    '@/components/auth/AuthShell': { AuthShell },
+    '@/components/auth/LoginExperience': { LessonShowcase },
+    '@/components/auth/LoginForm': { LoginForm }
+  });
+  const tree = AuthShell(login().props);
+  assert.ok(find(tree, node => node.type === LoginForm));
+  assert.ok(find(tree, node => node.type === LessonShowcase));
+  assert.equal(find(tree, node => node.props?.href === '#product-story'), undefined);
+  assert.doesNotMatch(text(tree), /Техніка зблизька/);
+});
+
 test('login, registration and reset restore submit controls after network, JSON and server errors', async () => {
   const originalFetch = global.fetch;
   const OriginalFormData = global.FormData;

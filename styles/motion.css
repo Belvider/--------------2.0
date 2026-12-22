@@ -22,24 +22,6 @@
 .login-stage .light-sweep { width: 220%; left: -60%; top: 51%; opacity: .55; }
 .account-art .light-sweep { width: 230%; left: -65%; }
 [data-mode="register"] .account-art { --light: 255 137 157; }
-.login-explore {
-  display: flex;
-  align-items: center;
-  gap: .7rem;
-  margin: 0 auto 1.3rem;
-  min-height: 2.75rem;
-  color: #d8dee4;
-  border: 1px solid #ffffff23;
-  background: #ffffff08;
-  font-size: .84rem;
-  font-weight: 600;
-  padding: .65rem 1.1rem;
-  border-radius: 3rem;
-  transition: background-color .25s, border-color .25s;
-}
-.login-explore svg { color: var(--mint); }
-.login-explore:hover { background-color: #ffffff12; border-color: #ffffff55; }
-.login-page[data-mode="login"] .login-layout { padding-bottom: clamp(1rem, 3svh, 2rem); }
 .login-stage, .account-art, [data-hero-art] { isolation: isolate; }
 .login-page .login-card { position: relative; z-index: 1; }
 .portal-main .collection-hero, .portal-main .directory-hero, .portal-main [data-feature] {
@@ -158,16 +140,13 @@
   .portal-main :is(.collection-hero, .directory-hero, [data-feature]) > div:first-child > :nth-child(2) { animation-delay: .11s; }
   .portal-main :is(.collection-hero, .directory-hero, [data-feature]) > div:first-child > :nth-child(3) { animation-delay: .17s; }
   .portal-main :is(.collection-hero, .directory-hero, [data-feature]) > div:first-child > :nth-child(n+4) { animation-delay: .23s; }
-  [data-hero-art] > div:first-of-type, .account-art > img, .login-window {
+  [data-hero-art] > div:first-of-type, .account-art > img {
     translate: 0 calc(var(--drift, 0) * -8%);
     rotate: calc(var(--drift, 0) * 5deg);
     scale: calc(1 + var(--drift, 0) * .08);
   }
-  .login-stage .login-window, .login-stage .login-point { translate: 0 calc(var(--drift, 0) * -6px); rotate: none; scale: 1; }
   .login-stage[data-lit]::before { translate: calc((var(--spot-x, 50%) - 50%) * .16) calc((var(--spot-y, 50%) - 50%) * .13); }
   .login-stage::before { transition: translate .35s var(--glide), background-color 1s, opacity .85s, transform .85s var(--glide); }
-  .login-explore { animation: copy-arrival .7s var(--glide) .6s backwards; }
-  .login-explore svg { animation: invite 2.7s ease-in-out infinite; }
   .portal-main .collection-tile, .portal-main .directory-card, .portal-main .lesson-row, [data-dashboard] [data-recommendation] {
     animation: none;
     transition: transform .5s var(--glide), box-shadow .48s, border-color .4s, background-color .4s;
@@ -193,7 +172,6 @@
 @keyframes product-focus { from { scale: .87; } to { scale: 1; } }
 @keyframes arc-enter { from { opacity: 0; translate: -12% 7%; } }
 @keyframes light-pass { 0% { stroke-dashoffset: .14; opacity: 0; } 7%, 27% { opacity: .87; } 41%, 100% { stroke-dashoffset: -.9; opacity: 0; } }
-@keyframes invite { 0%, 100% { transform: translateY(-2px); } 50% { transform: translateY(3px); } }
 @keyframes page-arrival { from { opacity: .25; translate: 0 14px; } }
 @keyframes copy-arrival { from { opacity: 0; translate: 0 18px; } }
 @media (max-width: 1000px) {
@@ -209,10 +187,6 @@
     font-size: clamp(1.95rem, 8vw, 2.875rem);
   }
   .portal-main .collection-hero > [data-hero-art], .portal-main .directory-hero > [data-hero-art] { max-width: min(72vw,19rem); }
-}
-@media (max-height: 710px) {
-  .login-page[data-mode="login"] .login-layout { padding-bottom: .5rem; }
-  .login-explore { margin-bottom: .75rem; }
 }
 @media (prefers-reduced-motion: reduce) { .portal-motion { display: none; } }
 @media (forced-colors: active) { .light-sweep { display: none; } }

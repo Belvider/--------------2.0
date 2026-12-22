@@ -1,12 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { ProductStory } from "@/components/home/ProductStory";
 import { MotionSwitch } from "@/components/SiteMotion";
 import { useMotionSetting } from "@/lib/motion";
 import { LightSweep } from "@/components/LightSweep";
 import Image from "next/image";
-import { ArrowDown, ArrowLeft, KeyRound } from "lucide-react";
+import { ArrowLeft, KeyRound } from "lucide-react";
 import Link from "next/link";
 import { BrandMark } from "@/components/BrandMark";
 import "./auth.css";
@@ -43,8 +42,7 @@ export function AuthShell({ title, subtitle, mode, showcase, children }: AuthShe
   const motion = useMotionSetting();
 
   return (
-    <>
-    <main id="sign-in" className="auth-shell login-page" data-mode={mode} data-motion={motion}>
+    <main className="auth-shell login-page" data-mode={mode} data-motion={motion}>
       <header className="login-top">
         <BrandMark href="/login" size="sm" className="!p-0 !rounded-md" imageClassName="login-logo" />
         {mode === "login" ? (
@@ -69,11 +67,6 @@ export function AuthShell({ title, subtitle, mode, showcase, children }: AuthShe
         </section>
         {showcase ?? <AccountArtwork register={mode === "register"} />}
       </div>
-      {mode === "login" && <a href="#product-story" className="login-explore focus-ring">
-        Техніка зблизька <ArrowDown size={16} aria-hidden="true" />
-      </a>}
     </main>
-    {mode === "login" && <ProductStory login />}
-    </>
   );
 }

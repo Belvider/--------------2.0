@@ -4,7 +4,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ModuleArtwork } from "@/components/home/ModuleArtwork";
 import type { HomeShowcase } from "@/lib/dashboard-preferences";
-import { ArrowUpRight, ArrowUp, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
+import { ArrowUpRight, ChevronLeft, ChevronRight, Minus, Plus } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import { detailTransform, lessons } from "@/lib/product-lessons";
 import { useMotionSetting } from "@/lib/motion";
@@ -26,7 +26,7 @@ function clamp(value: number, min: number, max: number) {
   return Math.max(min, Math.min(max, value));
 }
 
-export function ProductStory({ login = false, showcase }: { login?: boolean; showcase?: HomeShowcase }) {
+export function ProductStory({ showcase }: { showcase?: HomeShowcase }) {
   const chapters = [
     ...(showcase?.slides ?? []).map((custom, i) => ({
       custom, model: null, title: custom.title, copy: custom.copy, accent: "", color: 0, part: 0,
@@ -80,7 +80,7 @@ export function ProductStory({ login = false, showcase }: { login?: boolean; sho
     }
     function measure() {
       if (!track || !panel) return;
-      const available = window.innerHeight - (!login && window.innerWidth < 1024 ? 94 : 24);
+      const available = window.innerHeight - (window.innerWidth < 1024 ? 94 : 24);
       // In landscape, at large font sizes and on short screens the same
       // controls work as a manual gallery, with no forced scroll distance.
       const fits = window.innerWidth > 740 && panel.offsetHeight <= available;
@@ -113,7 +113,7 @@ export function ProductStory({ login = false, showcase }: { login?: boolean; sho
       panel.style.removeProperty("--offset");
       panel.style.removeProperty("--read");
     };
-  }, [enabled, login, chapters.length]);
+  }, [enabled, chapters.length]);
 
   function go(next: number) {
     const track = host.current;
@@ -131,7 +131,7 @@ export function ProductStory({ login = false, showcase }: { login?: boolean; sho
   if (!chapter) return null;
   return (
     <section ref={host} id="product-story" data-product-story="" aria-label="Демонстрації пристроїв"
-      className={`${styles.track} ${login ? styles.public : ""}`}
+      className={styles.track}
       style={{ "--tone": finish?.light ?? "111 231 209" } as CSSProperties}
       onKeyDown={event => {
         if (event.altKey || event.metaKey || event.ctrlKey) return;
@@ -145,8 +145,7 @@ export function ProductStory({ login = false, showcase }: { login?: boolean; sho
         <div className={styles.light} aria-hidden="true" />
         <div className={styles.top}>
           <span>Техніка зблизька</span>
-          {login ? <a className="focus-ring" href="#sign-in">До входу <ArrowUp size={15} aria-hidden="true" /></a>
-            : <span>Огляд новинок</span>}
+          <span>Огляд новинок</span>
         </div>
         <div className={styles.scene}>
           <div className={styles.copy} aria-live="polite" aria-atomic="true">

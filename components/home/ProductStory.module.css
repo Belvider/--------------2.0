@@ -7,10 +7,6 @@
   margin-block: clamp(1.5rem, 3vw, 3rem);
   scroll-margin-top: var(--pin-top, 1rem);
 }
-.public {
-  width: min(91%, 1380px);
-  margin: max(1.5rem, var(--pin-top, 0px)) auto max(12svh, var(--pin-top, 0px));
-}
 .track[data-pinned]::after { content: ""; display: block; height: 110svh; }
 .panel {
   display: flex;
@@ -53,12 +49,12 @@
   transform: rotate(calc(-24deg + var(--read, 0) * 20deg)) translate3d(0,calc(var(--offset, 0) * 6%),0);
   transition: border-color .7s, box-shadow .7s;
 }
-.top, .top > :is(span,a), .controls, .rail, .zoom {
+.top, .top > span, .controls, .rail, .zoom {
   display: flex;
   align-items: center;
 }
 .top { justify-content: space-between; position: relative; z-index: 1; gap: .8rem; color: #ccd0d4; font-size: .85rem; font-weight: 600; }
-.top > :is(span,a) { gap: .5rem; }
+.top > span { gap: .5rem; }
 .top > span:first-child::before {
   content: "";
   width: .48rem;
@@ -68,8 +64,6 @@
   box-shadow: 0 0 16px rgb(var(--tone));
   transition: background-color .6s, box-shadow .6s;
 }
-.top a { min-height: 2.5rem; color: #eee; border-radius: .5rem; }
-.top a:hover { color: var(--mint); }
 .scene {
   display: grid;
   grid-template-columns: minmax(0, .96fr) minmax(0, 1.04fr);
@@ -213,7 +207,6 @@
 }
 @media (max-width: 740px) {
   .track { --gutter: clamp(1.1rem,5.5vw,2.5rem); }
-  .public { width: calc(100% - 1.5rem); }
   .panel { min-height: 0; padding-block: 1.25rem; }
   .top { font-size: .8rem; }
   .top > span:nth-child(2) { display: none; }
