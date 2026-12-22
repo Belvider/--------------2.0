@@ -18,6 +18,7 @@ function sourceLoader() {
     cache.set(filename, loaded);
     const installed = Module.createRequire(filename);
     loaded.require = request => {
+      if (request.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
       if (request === '@/components/PortalShell') return { PortalShell: ({ children }) => React.createElement('main', null, children) };
       if (request === 'next/link') return { __esModule: true, default: ({ children, ...props }) => React.createElement('a', props, children) };
       if (request === '@/lib/prisma') throw Error('Portal search coverage tests must not access a database');

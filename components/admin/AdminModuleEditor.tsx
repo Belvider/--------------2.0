@@ -1,5 +1,6 @@
-﻿"use client";
+"use client";
 
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
@@ -847,9 +848,9 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
       setNotice(null);
       return;
     }
-    const submittedDrafts = quizQuestions;
+    const submittedDrafts = quizzesEnabled ? quizQuestions : [];
     const questions = serializeQuizQuestions(submittedDrafts);
-    const validationError = validateQuizQuestions(questions);
+    const validationError = quizzesEnabled && validateQuizQuestions(questions);
     if (validationError) { setError(validationError); setNotice(null); return; }
     const retainedIds = new Set(questions.flatMap((question) => question.id === undefined ? [] : [question.id]));
     const deletedQuestionIds = savedQuestionIds.filter((id) => !retainedIds.has(id));
@@ -862,14 +863,14 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ entity: "module", id: module.id, categoryId: Number(categoryId), title: title.trim(),
             description: description.trim(), durationMin: Number(durationMin), sortOrder: Number(sortOrder),
-            isPublished, contentBlocks: blocks, questions, deletedQuestionIds })
+            isPublished, contentBlocks: blocks, ...(quizzesEnabled && { questions, deletedQuestionIds }) })
         });
-        if (data.questions) {
+        if (quizzesEnabled && data.questions) {
           const ids = new Map(submittedDrafts.map((question, index) => [question.clientId, data.questions?.[index]?.id]));
           setQuizQuestions((current) => current.map((question) => ids.get(question.clientId) === undefined ? question : { ...question, id: ids.get(question.clientId) }));
           setSavedQuestionIds(data.questionIds ?? data.questions.map((question) => question.id));
         }
-        setNotice("Модуль і тест оновлено");
+        setNotice(quizzesEnabled ? "Модуль і тест оновлено" : "Модуль оновлено");
         router.refresh();
       } catch (requestError) {
         setError(getRequestError(requestError));
@@ -908,8 +909,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
             <span className="portal-chip mt-5 inline-flex">Візуальний редактор матеріалу</span>
             <h1 className="portal-page-title mt-4">{module.title}</h1>
             <p className="portal-subtitle mt-3 max-w-3xl">
-              Тепер модуль можна редагувати не сирим JSON, а як набір живих блоків: відео, текст, PDF, зображення,
-              факти та каталоги товарів. Це вже ближче до реальної CMS усередині адмінки.
+              Додавайте текст, відео, PDF, зображення та картки товарів. Перед публікацією перевірте вигляд уроку.
             </p>
 
             <div className="mt-5 flex flex-wrap gap-2">
@@ -922,9 +922,9 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
               <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
                 {productCardsCount} товарних карток
               </span>
-              <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
+              {quizzesEnabled && <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
                 {quizQuestionsCount} питань у тесті
-              </span>
+              </span>}
               <span className="rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-xs font-semibold text-slate-600">
                 Обсяг структури: {prettySize}
               </span>
@@ -942,13 +942,13 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
               <Eye className="size-4" aria-hidden="true" />
               Переглянути матеріал
             </Link>
-            <Link
+            {quizzesEnabled && <Link
               href={`/module/${module.id}/quiz`}
               className="focus-ring inline-flex w-full items-center justify-center gap-2 rounded-[20px] border border-white/10 bg-white/[0.025] px-4 py-3 text-sm font-medium text-white/90 transition hover:bg-white/[0.04]"
             >
               <TestTube2 className="size-4" aria-hidden="true" />
               Відкрити тест
-            </Link>
+            </Link>}
             <button
               type="button"
               onClick={deleteModule}
@@ -970,7 +970,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
             </div>
             <div>
               <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Налаштування модуля</p>
-              <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">Метадані та тест</h2>
+              <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">{quizzesEnabled ? "Метадані та тест" : "Основні відомості"}</h2>
             </div>
           </div>
 
@@ -1039,7 +1039,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
             className="focus-ring mt-5 inline-flex w-full items-center justify-center gap-2 rounded-full bg-ink px-5 py-3 text-sm font-semibold text-white disabled:opacity-60"
           >
             {isPending ? <Loader2 className="size-4 animate-spin" aria-hidden="true" /> : <Save className="size-4" aria-hidden="true" />}
-            Зберегти модуль і тест
+            {quizzesEnabled ? "Зберегти модуль і тест" : "Зберегти модуль"}
           </button>
 
           {notice ? <p className="mt-4 text-sm text-emerald-300">{notice}</p> : null}
@@ -1059,17 +1059,16 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                 </div>
               </div>
               <p className="mt-4 max-w-3xl text-sm leading-7 text-slate-600">
-                Додавайте нові секції, міняйте їх місцями, редагуйте поля й будуйте модуль так, як його побачить
-                користувач на фронті.
+                Додавайте розділи, змінюйте їхній порядок і перевіряйте, як виглядатиме готовий урок.
               </p>
             </div>
 
-            <div className="w-full rounded-full border border-white/[0.08] bg-[rgba(8,10,18,0.28)] px-3 py-1.5 text-center text-xs font-semibold text-slate-500 sm:w-auto">
+            <div className="w-full rounded-full border border-white/[0.08] bg-[rgba(8,9,10,0.28)] px-3 py-1.5 text-center text-xs font-semibold text-slate-500 sm:w-auto">
               Візуальний режим
             </div>
           </div>
 
-          <div className="mt-5 rounded-[28px] border border-white/[0.08] bg-[rgba(8,10,18,0.22)] p-4 sm:p-5">
+          <div className="mt-5 rounded-[28px] border border-white/[0.08] bg-[rgba(8,9,10,0.22)] p-4 sm:p-5">
             <div className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
               {BLOCK_OPTIONS.map((option) => {
                 const Icon = option.icon;
@@ -1079,7 +1078,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                     key={option.type}
                     type="button"
                     onClick={() => addBlock(option.type)}
-                    className="focus-ring h-full rounded-[24px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,10,18,0.08))] p-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
+                    className="focus-ring h-full rounded-[24px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,9,10,0.08))] p-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
                   >
                     <div className="inline-flex size-10 items-center justify-center rounded-full border border-white/[0.08] bg-white/[0.03]">
                       <Icon className="size-4 text-[color:var(--brand-strong)]" aria-hidden="true" />
@@ -1094,7 +1093,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
 
           <div className="mt-6 space-y-4">
             {blocks.length === 0 ? (
-              <div className="rounded-[28px] border border-dashed border-white/[0.08] bg-[rgba(8,10,18,0.2)] px-6 py-12 text-center text-sm text-slate-500">
+              <div className="rounded-[28px] border border-dashed border-white/[0.08] bg-[rgba(8,9,10,0.2)] px-6 py-12 text-center text-sm text-slate-500">
                 У модулі ще немає блоків. Почніть із відео, тексту або каталогу товарів.
               </div>
             ) : null}
@@ -1132,7 +1131,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                       ? "border-[rgba(40,178,158,0.36)] bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
                       : isDraggedBlock
                         ? "border-white/15 bg-[linear-gradient(180deg,rgba(255,255,255,0.05),rgba(255,255,255,0.02))] opacity-80"
-                        : "border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(8,10,18,0.14))]"
+                        : "border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(8,9,10,0.14))]"
                   }`}
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.06] pb-5">
@@ -1174,7 +1173,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                     />
                   </div>
 
-                  <div className="mt-5 rounded-[24px] border border-white/[0.06] bg-[rgba(8,10,18,0.2)] p-4 sm:p-5">
+                  <div className="mt-5 rounded-[24px] border border-white/[0.06] bg-[rgba(8,9,10,0.2)] p-4 sm:p-5">
                     <div className="grid gap-3">
                     <input
                       value={block.title}
@@ -1267,13 +1266,13 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                           value={block.html}
                           onChange={(event) => replaceBlock(index, { ...block, html: event.target.value })}
                           rows={10}
-                          className="focus-ring min-h-[240px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,10,18,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
+                          className="focus-ring min-h-[240px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
                           spellCheck={false}
                         />
                         <p className="mt-2 text-xs leading-6 text-slate-500">
                           Для цього блоку можна вставляти як звичайний текст, так і HTML на кшталт <code>{"<p>"}</code>, <code>{"<h3>"}</code>, <code>{"<ul>"}</code>.
                         </p>
-                        <div className="mt-4 rounded-[22px] border border-white/[0.08] bg-[rgba(8,10,18,0.32)] p-4">
+                        <div className="mt-4 rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.32)] p-4">
                           <p className="text-xs font-semibold uppercase tracking-[0.22em] text-slate-500">Живий перегляд</p>
                           <div
                             className="mt-4 text-sm leading-7 text-slate-200 [&_blockquote]:border-l-2 [&_blockquote]:border-[rgba(40,178,158,0.4)] [&_blockquote]:pl-4 [&_blockquote]:italic [&_h3]:mb-3 [&_h3]:mt-6 [&_h3]:font-[var(--font-heading)] [&_h3]:text-2xl [&_li]:mb-1 [&_p]:mb-4 [&_strong]:font-semibold [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-5"
@@ -1291,7 +1290,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                           value={block.items.join("\n")}
                           onChange={(event) => replaceBlock(index, { ...block, items: splitLines(event.target.value) })}
                           rows={8}
-                          className="focus-ring min-h-[200px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,10,18,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
+                          className="focus-ring min-h-[200px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
                           placeholder="Кожен новий рядок = окремий факт"
                         />
                         <p className="mt-2 text-xs leading-6 text-slate-500">Один рядок дорівнює одному факту або тезі.</p>
@@ -1300,7 +1299,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
 
                     {block.type === "productCatalog" ? (
                       <div className="space-y-4">
-                        <div className="flex flex-col gap-3 rounded-[22px] bg-[rgba(8,10,18,0.22)] px-4 py-4 ring-1 ring-inset ring-white/[0.06] sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-col gap-3 rounded-[22px] bg-[rgba(8,9,10,0.22)] px-4 py-4 ring-1 ring-inset ring-white/[0.06] sm:flex-row sm:items-center sm:justify-between">
                           <div className="min-w-0">
                             <p className="text-sm font-medium text-slate-100">Товарні картки</p>
                             <p className="mt-1 text-xs leading-6 text-slate-500">
@@ -1321,7 +1320,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                           <details
                             key={`${product.slug}-${productIndex}`}
                             open
-                            className="rounded-[24px] bg-[rgba(8,10,18,0.3)] p-4 ring-1 ring-inset ring-white/[0.06]"
+                            className="rounded-[24px] bg-[rgba(8,9,10,0.3)] p-4 ring-1 ring-inset ring-white/[0.06]"
                           >
                             <summary className="flex cursor-pointer list-none flex-col gap-3 border-b border-white/[0.06] pb-4 sm:flex-row sm:items-center sm:justify-between">
                               <div className="min-w-0">
@@ -1399,7 +1398,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                                 }
                                 rows={6}
                                 placeholder="Основні характеристики. Кожен рядок = окремий пункт."
-                                className="focus-ring rounded-[22px] border border-white/10 bg-[rgba(8,10,18,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
+                                className="focus-ring rounded-[22px] border border-white/10 bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
                               />
 
                               <textarea
@@ -1412,7 +1411,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                                 }
                                 rows={6}
                                 placeholder="Переваги, УТП, сценарії консультації. Кожен рядок = окремий пункт."
-                                className="focus-ring rounded-[22px] border border-white/10 bg-[rgba(8,10,18,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
+                                className="focus-ring rounded-[22px] border border-white/10 bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
                               />
 
                               <div className="border-t border-white/[0.06] pt-4">
@@ -1433,7 +1432,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                                   </button>
                                 </div>
 
-                                <div className="mt-4 overflow-hidden rounded-[22px] bg-[rgba(8,10,18,0.2)] ring-1 ring-inset ring-white/[0.06]">
+                                <div className="mt-4 overflow-hidden rounded-[22px] bg-[rgba(8,9,10,0.2)] ring-1 ring-inset ring-white/[0.06]">
                                   {product.colors.map((color, colorIndex) => (
                                     <div
                                       key={`${product.slug}-color-${colorIndex}`}
@@ -1510,7 +1509,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
             })}
           </div>
 
-          <div className="mt-8 rounded-[28px] border border-white/[0.08] bg-[rgba(8,10,18,0.2)] p-4 sm:p-5">
+          {quizzesEnabled && <div className="mt-8 rounded-[28px] border border-white/[0.08] bg-[rgba(8,9,10,0.2)] p-4 sm:p-5">
             <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
               <div>
                 <div className="flex items-center gap-3">
@@ -1528,7 +1527,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                 </p>
               </div>
 
-              <div className="w-full rounded-full border border-white/[0.08] bg-[rgba(8,10,18,0.28)] px-3 py-1.5 text-center text-xs font-semibold text-slate-500 sm:w-auto">
+              <div className="w-full rounded-full border border-white/[0.08] bg-[rgba(8,9,10,0.28)] px-3 py-1.5 text-center text-xs font-semibold text-slate-500 sm:w-auto">
                 {quizQuestionsCount} питань
               </div>
             </div>
@@ -1537,7 +1536,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
               <button
                 type="button"
                 onClick={() => addQuizQuestion("SINGLE")}
-                className="focus-ring rounded-[22px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,10,18,0.08))] px-4 py-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
+                className="focus-ring rounded-[22px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,9,10,0.08))] px-4 py-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
               >
                 <p className="font-medium text-slate-100">Один правильний варіант</p>
                 <p className="mt-2 text-sm leading-6 text-slate-500">Класичне питання з одним правильним вибором.</p>
@@ -1545,7 +1544,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
               <button
                 type="button"
                 onClick={() => addQuizQuestion("MULTIPLE")}
-                className="focus-ring rounded-[22px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,10,18,0.08))] px-4 py-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
+                className="focus-ring rounded-[22px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,9,10,0.08))] px-4 py-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
               >
                 <p className="font-medium text-slate-100">Кілька правильних відповідей</p>
                 <p className="mt-2 text-sm leading-6 text-slate-500">Добре працює для списків властивостей, переваг і сценаріїв.</p>
@@ -1553,7 +1552,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
               <button
                 type="button"
                 onClick={() => addQuizQuestion("TRUE_FALSE")}
-                className="focus-ring rounded-[22px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,10,18,0.08))] px-4 py-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
+                className="focus-ring rounded-[22px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.035),rgba(8,9,10,0.08))] px-4 py-4 text-left transition hover:border-[rgba(40,178,158,0.26)] hover:bg-[linear-gradient(180deg,rgba(40,178,158,0.12),rgba(255,255,255,0.02))]"
               >
                 <p className="font-medium text-slate-100">True / False</p>
                 <p className="mt-2 text-sm leading-6 text-slate-500">Швидка перевірка фактів, міфів і простих тверджень.</p>
@@ -1567,7 +1566,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
 
             <div className="mt-5 space-y-4">
               {quizQuestions.length === 0 ? (
-                <div className="rounded-[24px] border border-dashed border-white/[0.08] bg-[rgba(8,10,18,0.2)] px-6 py-10 text-center text-sm text-slate-500">
+                <div className="rounded-[24px] border border-dashed border-white/[0.08] bg-[rgba(8,9,10,0.2)] px-6 py-10 text-center text-sm text-slate-500">
                   У тесті ще немає запитань. Додайте перше питання одним із чотирьох шаблонів вище.
                 </div>
               ) : null}
@@ -1575,7 +1574,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
               {quizQuestions.map((question, questionIndex) => (
                 <section
                   key={question.clientId}
-                  className="rounded-[26px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.03),rgba(8,10,18,0.12))] p-4 sm:p-5"
+                  className="rounded-[26px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.03),rgba(8,9,10,0.12))] p-4 sm:p-5"
                 >
                   <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.06] pb-4">
                     <div className="min-w-0">
@@ -1605,7 +1604,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                       }
                       rows={3}
                       placeholder="Текст питання"
-                      className="focus-ring rounded-[20px] border border-white/[0.08] bg-[rgba(8,10,18,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
+                      className="focus-ring rounded-[20px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
                     />
 
                     <div className="grid gap-3 md:grid-cols-[220px_minmax(0,1fr)] md:items-start">
@@ -1635,7 +1634,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                       </select>
 
                       {question.type === "TRUE_FALSE" ? (
-                        <div className="rounded-[20px] border border-white/[0.08] bg-[rgba(8,10,18,0.28)] p-4">
+                        <div className="rounded-[20px] border border-white/[0.08] bg-[rgba(8,9,10,0.28)] p-4">
                           <p className="text-sm font-medium text-slate-100">Правильна відповідь</p>
                           <div className="mt-3 flex flex-wrap gap-3">
                             <label className="inline-flex items-center gap-2 rounded-full border border-white/[0.08] bg-white/[0.03] px-4 py-2 text-sm text-slate-200">
@@ -1672,7 +1671,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                           </p>
                         </div>
                       ) : question.type === "MATCHING" ? (
-                        <div className="min-w-0 space-y-4 rounded-[20px] border border-white/[0.08] bg-[rgba(8,10,18,0.28)] p-4">
+                        <div className="min-w-0 space-y-4 rounded-[20px] border border-white/[0.08] bg-[rgba(8,9,10,0.28)] p-4">
                           <p className="text-sm text-slate-300">Заповніть обидва списки та оберіть правильну відповідність для кожного лівого пункту.</p>
                           <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
                             <fieldset className="min-w-0 space-y-3">
@@ -1719,7 +1718,7 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                           </div>
                         </div>
                       ) : (
-                        <div className="rounded-[20px] border border-white/[0.08] bg-[rgba(8,10,18,0.28)] p-4">
+                        <div className="rounded-[20px] border border-white/[0.08] bg-[rgba(8,9,10,0.28)] p-4">
                           <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                             <div className="min-w-0">
                               <p className="text-sm font-medium text-slate-100">Варіанти відповідей</p>
@@ -1794,29 +1793,29 @@ export function AdminModuleEditor({ module, categories }: AdminModuleEditorProps
                 </section>
               ))}
             </div>
-          </div>
+          </div>}
 
-          <details className="mt-6 rounded-[24px] border border-white/[0.08] bg-[rgba(8,10,18,0.3)] p-4">
+          <details className="mt-6 rounded-[24px] border border-white/[0.08] bg-[rgba(8,9,10,0.3)] p-4">
             <summary className="cursor-pointer list-none text-sm font-semibold text-slate-100">Технічний перегляд JSON</summary>
             <textarea
               value={JSON.stringify(blocks, null, 2)}
               readOnly
               rows={18}
-              className="mt-4 min-h-[300px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,10,18,0.72)] px-4 py-4 font-mono text-sm leading-7 text-white"
+              className="mt-4 min-h-[300px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 font-mono text-sm leading-7 text-white"
               spellCheck={false}
             />
           </details>
 
-          <details className="mt-4 rounded-[24px] border border-white/[0.08] bg-[rgba(8,10,18,0.3)] p-4">
+          {quizzesEnabled && <details className="mt-4 rounded-[24px] border border-white/[0.08] bg-[rgba(8,9,10,0.3)] p-4">
             <summary className="cursor-pointer list-none text-sm font-semibold text-slate-100">Технічний перегляд питань тесту</summary>
             <textarea
               value={JSON.stringify(serializeQuizQuestions(quizQuestions), null, 2)}
               readOnly
               rows={14}
-              className="mt-4 min-h-[240px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,10,18,0.72)] px-4 py-4 font-mono text-sm leading-7 text-white"
+              className="mt-4 min-h-[240px] w-full rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 font-mono text-sm leading-7 text-white"
               spellCheck={false}
             />
-          </details>
+          </details>}
         </article>
       </section>
     </section>

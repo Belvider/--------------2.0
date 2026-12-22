@@ -4,11 +4,13 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Camera, Loader2, Mail, MapPin, Trash2, UserRound } from "lucide-react";
 import { UserAvatar } from "@/components/UserAvatar";
+import { LightSweep } from "@/components/LightSweep";
 import { AVATAR_ACCEPT, MAX_AVATAR_FILE_SIZE, getAvatarFileError } from "@/lib/avatar-upload";
 import { getRequestError, requestJson } from "@/lib/http-client";
 import styles from "@/app/profile/profile.module.css";
 
 type ProfileIdentityCardProps = {
+  contact?: React.ReactNode;
   editable?: boolean;
   user: {
     name: string;
@@ -20,7 +22,7 @@ type ProfileIdentityCardProps = {
   };
 };
 
-export function ProfileIdentityCard({ user, editable = true }: ProfileIdentityCardProps) {
+export function ProfileIdentityCard({ user, editable = true, contact }: ProfileIdentityCardProps) {
   const inputRef = useRef<HTMLInputElement | null>(null);
   const mutationPendingRef = useRef(false);
   const router = useRouter();
@@ -76,6 +78,7 @@ export function ProfileIdentityCard({ user, editable = true }: ProfileIdentityCa
 
   return (
     <section aria-busy={isPending} className={styles.identity}>
+      <LightSweep />
       <div className={styles.identityMain}>
           <div className={styles.avatarWrap}>
             <UserAvatar
@@ -119,6 +122,7 @@ export function ProfileIdentityCard({ user, editable = true }: ProfileIdentityCa
       <div className={styles.identityMeta}>
         <span><UserRound className="size-3.5" aria-hidden="true" />{user.position}</span>
         <span><MapPin className="size-3.5" aria-hidden="true" />{user.department}{user.store ? ` · ${user.store}` : ""}</span>
+        {contact}
       </div>
 
         {editable && <div className={styles.photoTools}>

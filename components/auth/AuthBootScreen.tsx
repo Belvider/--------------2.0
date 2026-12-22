@@ -1,38 +1,12 @@
-import { BrandMark } from "@/components/BrandMark";
+import { LoaderCircle } from "lucide-react";
 
-type AuthBootScreenProps = {
-  eyebrow?: string;
-  title?: string;
-  text?: string;
-};
-
-export function AuthBootScreen({
-  eyebrow = "PineApple Portal",
-  title = "Запускаємо навчальний портал",
-  text = "Готуємо безпечний вхід, брендований простір навчання і ваш персональний маршрут усередині системи."
-}: AuthBootScreenProps) {
+export function AuthBootScreen() {
   return (
-    <main className="auth-boot-screen">
-      <div className="auth-boot-orb auth-boot-orb--left" aria-hidden="true" />
-      <div className="auth-boot-orb auth-boot-orb--right" aria-hidden="true" />
-
-      <section className="auth-boot-panel card">
-        <div className="auth-boot-brand">
-          <BrandMark href="/login" size="lg" className="auth-brand-link" />
-        </div>
-
-        <div className="auth-boot-copy">
-          <span className="portal-chip auth-boot-eyebrow">{eyebrow}</span>
-          <h1 className="auth-boot-title">{title}</h1>
-          <p className="auth-boot-text">{text}</p>
-        </div>
-
-        <div className="auth-boot-loader" aria-label="Завантаження">
-          <span className="auth-boot-loader-dot" />
-          <span className="auth-boot-loader-dot" />
-          <span className="auth-boot-loader-dot" />
-        </div>
-      </section>
+    <main className="grid min-h-[100svh] place-items-center bg-[#0c0e12]">
+      <p role="status" className="flex items-center gap-3 text-sm text-slate-200">
+        <LoaderCircle className="animate-spin text-[var(--brand-strong)]" size={20} aria-hidden="true" />
+        Завантажуємо портал…
+      </p>
     </main>
   );
 }

@@ -1,3 +1,4 @@
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import { Prisma, ProgressStatus } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -19,6 +20,7 @@ export async function POST(request: Request) {
   try {
     const user = await requireUser();
     if (!user) return clearAuthCookie(NextResponse.json({ error: "Не авторизовано" }, { status: 401 }));
+    if (!quizzesEnabled) return NextResponse.json({ error: "Сторінка недоступна" }, { status: 404 });
     const parsed = submitSchema.safeParse(await request.json());
     if (!parsed.success) return NextResponse.json({ error: "Некоректні відповіді" }, { status: 400 });
 

@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
@@ -276,10 +276,10 @@ export function AdminMediaLibrary({
           </div>
         ) : (
           items.map((item) => (
-            <article key={item.url} className="overflow-hidden rounded-[24px] border border-white/10 bg-[rgba(8,10,18,0.18)]">
-              <div className="aspect-[4/3] overflow-hidden bg-[rgba(8,10,18,0.34)]">
+            <article key={item.url} className="overflow-hidden rounded-[24px] border border-white/10 bg-[rgba(8,9,10,0.18)]">
+              <div className="aspect-[4/3] overflow-hidden bg-[rgba(8,9,10,0.34)]">
                 {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={item.url} alt={item.name} className="h-full w-full object-cover" />
+                <img src={item.url} alt={item.name} className="h-full w-full object-contain p-3" />
               </div>
 
               <div className="space-y-3 p-4">

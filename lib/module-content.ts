@@ -1,3 +1,4 @@
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import type { LearningGuide } from "./learning-guide";
 
 export type ModuleBlockType = "video" | "pdf" | "text" | "image" | "facts" | "productCatalog";
@@ -91,5 +92,20 @@ export function parseModuleContentBlocks(value: unknown): ModuleContentBlock[] {
     }
 
     return [item as ModuleContentBlock];
+  });
+}
+
+// Adapt the labels shown to readers and in search only. Admin edits and
+// exports must still use the unmodified source blocks.
+export function getReadingBlocks(value: unknown) {
+  const blocks = parseModuleContentBlocks(value);
+  if (quizzesEnabled) return blocks;
+  return blocks.map(block => {
+    if (block.type !== "text") return block;
+    return {
+      ...block,
+      title: block.title === "Самоперевірка та додаткові матеріали" ? "Підсумки та додаткові матеріали" : block.title,
+      html: block.html.replace("Перевірте себе перед тестом", "Питання для обговорення")
+    };
   });
 }

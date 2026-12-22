@@ -1,0 +1,67 @@
+:global(html):has(.dialog[open]) { overflow: hidden; }
+.dialog {
+  width: min(1080px, 96vw);
+  max-width: none;
+  height: min(900px, 92dvh);
+  max-height: 96dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid #ffffff24;
+  border-radius: 1.5rem;
+  color: var(--text);
+  background: #141617;
+  overflow: hidden;
+}
+.dialog::backdrop { background: #030607d9; backdrop-filter: blur(12px); }
+.panel {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  height: 100%;
+  background: radial-gradient(ellipse at center, #262b30, transparent 72%);
+}
+.panel header {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  padding: .85rem 1rem;
+  border-bottom: 1px solid #ffffff14;
+}
+.panel header p {
+  margin-right: auto;
+  font-size: clamp(.86rem, 1.5vw, 1.08rem);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+  max-height: 20dvh;
+  overflow: auto;
+}
+.panel header button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 44px;
+  height: 44px;
+  background: #ffffff0c;
+  border: 1px solid #ffffff20;
+  border-radius: 50%;
+}
+.panel header button:hover { color: var(--mint); background: #66eed615; }
+.viewport {
+  min-width: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: #7a9690 transparent;
+}
+.viewport img {
+  display: block;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  padding: clamp(.75rem, 2vw, 1.75rem);
+  object-fit: contain;
+}
+.viewport[data-enlarged="true"] img { width: 200%; height: 200%; }
+@media (prefers-reduced-motion: no-preference) {
+  .dialog[open] { animation: reveal .25s ease-out; }
+  @keyframes reveal { from { opacity: 0; transform: scale(.975); } }
+}

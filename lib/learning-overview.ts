@@ -40,6 +40,7 @@ export type LearningOverview = {
     completed: number;
     inProgress: number;
     progressPct: number;
+    viewedPct: number;
   }[];
   recommendations: LearningRecommendation[];
 };
@@ -50,10 +51,18 @@ function seenAt(progress?: LearningProgress) {
   return Number.isFinite(timestamp) ? timestamp : 0;
 }
 
-function readingProgress(progress?: LearningProgress) {
+export function readingProgress(progress?: LearningProgress) {
   if (progress?.status === "COMPLETED") return 100;
   const value = progress?.progressPct ?? 0;
   return Number.isFinite(value) ? Math.min(100, Math.max(0, value)) : 0;
+}
+
+// Each published module has the same weight, including unopened modules.
+// Keep small first steps visible without rounding an unfinished course to 100%.
+export function viewedPercentage(sum: number, total: number) {
+  if (total <= 0 || sum <= 0 || !Number.isFinite(sum)) return 0;
+  if (sum >= 100 * total) return 100;
+  return Math.min(99.9, Math.max(0.1, Math.round(sum * 10 / total) / 10));
 }
 
 function isStarted(progress?: LearningProgress) {
@@ -89,16 +98,20 @@ export function buildLearningOverview({
     const brand = learningModule.category.brand;
     let coverage = brandsById.get(brand.id);
     if (!coverage) {
-      coverage = { id: brand.id, slug: brand.slug, name: brand.name, total: 0, completed: 0, inProgress: 0, progressPct: 0 };
+      coverage = { id: brand.id, slug: brand.slug, name: brand.name, total: 0, completed: 0, inProgress: 0, progressPct: 0, viewedPct: 0 };
       brandsById.set(brand.id, coverage);
     }
     coverage.total += 1;
     const current = progressByModule.get(learningModule.id);
+    coverage.viewedPct += readingProgress(current);
     if (current?.status === "COMPLETED") coverage.completed += 1;
     else if (isStarted(current)) coverage.inProgress += 1;
   }
   const brands = [...brandsById.values()];
-  for (const brand of brands) brand.progressPct = Math.round(brand.completed / brand.total * 100);
+  for (const brand of brands) {
+    brand.progressPct = Math.round(brand.completed / brand.total * 100);
+    brand.viewedPct = viewedPercentage(brand.viewedPct, brand.total);
+  }
 
   const bestScores = getBestModuleScores(attempts.filter((attempt) => Number.isFinite(attempt.score)));
   // A later failed retry must not erase an earlier pass or make that module

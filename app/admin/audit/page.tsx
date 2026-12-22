@@ -5,7 +5,7 @@ import { fetchAdminConsoleData } from "@/app/admin/_shared/fetchAdminData";
 export default async function AdminAuditPage() {
   const [user, { users, brandRows, portalPages }] = await Promise.all([
     requireAdminOrManagerPageUser(),
-    fetchAdminConsoleData()
+    fetchAdminConsoleData("audit")
   ]);
 
   return (

@@ -5,8 +5,14 @@ const path = require('node:path');
 const Module = require('node:module');
 const ts = require('typescript');
 const React = require('react');
+// Imported TSX artwork normally gets its JSX runtime from Next.
+global.React = React;
 const { renderToStaticMarkup } = require('react-dom/server');
 const { prepareSearchableHtml, stripSearchableHtml } = require('../lib/content-anchors.ts');
+
+require.extensions['.css'] = file => {
+  file.exports = { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
+};
 
 function loadSource(relative, overrides = {}, globals = {}) {
   const filename = path.resolve(__dirname, '..', relative);

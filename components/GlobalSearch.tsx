@@ -161,10 +161,10 @@ export function GlobalSearch() {
 
   return (
     <div className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto px-2 pb-2 pt-[4dvh] sm:px-4 sm:pb-4 sm:pt-[8dvh]"
-      style={{ background: "rgba(7, 5, 14, 0.7)", backdropFilter: "blur(8px)" }} onClick={closeSearch}>
+      style={{ background: "rgba(3, 4, 5, 0.72)", backdropFilter: "blur(8px)" }} onClick={closeSearch}>
       <AccessibleDialog label="Пошук по порталу" onClose={closeSearch} initialFocusRef={inputRef}
         restoreFocus={() => !navigatingRef.current}
-        className="flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[20px] border border-white/10 bg-[rgba(13,10,22,0.98)] shadow-[0_32px_80px_rgba(0,0,0,0.5)] sm:max-h-[84dvh]">
+        className="portal-search flex max-h-[92dvh] w-full max-w-2xl flex-col overflow-hidden rounded-[26px] border border-white/10 bg-[#17181a] shadow-[0_32px_80px_rgba(0,0,0,0.5)] sm:max-h-[84dvh]">
         <div className="flex shrink-0 items-center gap-2.5 border-b border-white/[0.07] px-3 py-3.5 sm:px-4">
           <Search className="size-4 flex-none text-slate-400" aria-hidden="true" />
           <input ref={inputRef} type="search" maxLength={160} role="combobox" aria-label="Пошуковий запит" aria-autocomplete="list"
@@ -172,7 +172,7 @@ export function GlobalSearch() {
             aria-activedescendant={results[activeIndex] ? `${listId}-${activeIndex}` : undefined}
             autoComplete="off" value={query} onChange={(event) => changeQuery(event.target.value)} onKeyDown={onKeyDown}
             placeholder="Що потрібно знайти?"
-            className="min-w-0 flex-1 bg-transparent text-base text-white placeholder:text-slate-500 focus:outline-none sm:text-sm" />
+            className="min-w-0 flex-1 bg-transparent text-base text-white placeholder:text-slate-500 focus:outline-none" />
           {isPending && <span aria-hidden="true" className="size-4 shrink-0 animate-spin rounded-full border border-white/20 border-t-[color:var(--brand-strong)]" />}
           <button type="button" onClick={closeSearch} className="focus-ring shrink-0 rounded-[8px] p-2 text-slate-400 transition hover:bg-white/[0.04] hover:text-slate-200" aria-label="Закрити пошук">
             <X className="size-4" aria-hidden="true" />

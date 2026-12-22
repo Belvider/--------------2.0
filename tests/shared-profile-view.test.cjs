@@ -40,7 +40,7 @@ function fixture() {
   };
 }
 
-function renderProfile(profile, isOwnProfile) {
+function renderProfile(profile, isOwnProfile, quizzesEnabled = true) {
   const cache = new Map(), received = {};
   function load(relative) {
     const filename = path.resolve(__dirname, '..', relative);
@@ -51,6 +51,7 @@ function renderProfile(profile, isOwnProfile) {
     cache.set(filename, loaded);
     const installed = Module.createRequire(filename);
     loaded.require = request => {
+      if (request === '@/lib/lesson-mode') return { quizzesEnabled };
       if (request === 'next/link') return { __esModule: true, default: ({ children, ...props }) => React.createElement('a', props, children) };
       if (request === 'next/navigation') return { useRouter: () => ({ refresh() { throw new Error('Rendering a profile cannot mutate or refresh it'); } }) };
       if (request === '@/components/UserAvatar') return { UserAvatar: ({ name, avatarUrl }) => React.createElement('img', { src: avatarUrl || undefined, alt: name }) };
@@ -79,6 +80,23 @@ function renderProfile(profile, isOwnProfile) {
   const markup = renderToStaticMarkup(React.createElement(LearningProfile, { profile, isOwnProfile }));
   return { markup, received };
 }
+
+test('reading mode omits scores and attempts for both viewer roles while retaining earned certificates', () => {
+  for (const own of [true, false]) {
+    const { markup, received } = renderProfile(fixture(), own, false);
+    assert.doesNotMatch(markup, /Тести|тестів|Середній результат|Останній результат/iu);
+    assert.match(markup, /Сертифікати/);
+    assert.deepEqual(received.history.attempts, []);
+  }
+});
+
+test('reading mode profiles with no current lesson do not suggest taking a test', () => {
+  for (const own of [true, false]) {
+    const { markup } = renderProfile({ ...fixture(), progressList: [], attempts: [], certificates: [] }, own, false);
+    assert.doesNotMatch(markup, /тест|спроби|бали/iu);
+    assert.match(markup, /Перейти до каталогу/);
+  }
+});
 
 test('own and administrator views show the same target progress, best quiz scores, activity, and historical certificates', () => {
   const profile = fixture();
@@ -143,4 +161,47 @@ test('an empty target profile remains factual and a missing target renders no pe
   assert.match(markup, /Користувач ще не розпочав навчальні модулі/);
   assert.doesNotMatch(markup, /NaN|Infinity|Почнімо навчання|Змінити фото/);
   assert.equal(renderProfile({ ...empty, user: null }, false).markup, '');
+});
+
+
+test('the reading profile and knowledge map count partial progress without completing the brand', () => {
+  const { markup } = renderProfile(fixture(), true, false);
+  assert.match(markup, /aria-label="Переглянуто матеріалів каталогу"[^>]*aria-valuenow="75"/);
+  assert.match(markup, /Завершено 1 із 2<strong>75%/);
+  assert.match(markup, /href="\/module\/2#resume"/);
+  assert.match(markup, /Карта знань/);
+  assert.match(markup, /Отримано 1 із 4/);
+  assert.doesNotMatch(markup, /Прихований матеріал/);
+});
+
+test('a historical three-day streak earns a milestone after the current streak ends', () => {
+  const profile = fixture();
+  profile.activityDays = ['2001-12-31', '2002-01-01', '2002-01-02'].map(day => ({ day, count: 1, ids: [2] }));
+  const { markup } = renderProfile(profile, false, false);
+  assert.match(markup, /Днів поспіль <b>0/);
+  assert.match(markup, /Рекорд <b>3/);
+  assert.match(markup, /Отримано 2 із 4/);
+  assert.doesNotMatch(markup, /#resume|Змінити фото|Продовжити модуль/);
+});
+
+test('a new employee has empty statistics and no fictitious awards', () => {
+  const { markup } = renderProfile({ ...fixture(), progressList: [], activityDays: [], badges: [], certificates: [] }, true, false);
+  assert.match(markup, /Отримано 0 із 4/);
+  assert.match(markup, /aria-label="Переглянуто матеріалів каталогу"[^>]*aria-valuenow="0"/);
+  assert.doesNotMatch(markup, /NaN|Infinity|Сертифікати|тести/iu);
+});
+
+
+test('Telegram chat appears only for a saved handle and only the owner sees edit controls', () => {
+  const profile = fixture();
+  assert.doesNotMatch(renderProfile(profile, false, false).markup, /Telegram|t\.me\//);
+  assert.match(renderProfile(profile, true, false).markup, /Додати Telegram/);
+  profile.user.telegramUsername = "Test_123";
+  const shared = renderProfile(profile, false, false).markup;
+  assert.match(shared, /href="https:\/\/t\.me\/Test_123" target="_blank" rel="noopener noreferrer"/);
+  assert.match(shared, /Написати в Telegram/);
+  assert.doesNotMatch(shared, /Змінити Telegram|Додати Telegram/);
+  assert.match(renderProfile(profile, true, false).markup, /Змінити Telegram/);
+  profile.user.telegramUsername = "https://example.invalid/";
+  assert.doesNotMatch(renderProfile(profile, false, false).markup, /example\.invalid|t\.me\//);
 });

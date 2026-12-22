@@ -111,6 +111,46 @@ test('GET progress without a module ID returns the full published list; malforme
   assert.equal(calls, 1);
 });
 
+test('paused quiz submission does not start a transaction or consume an attempt', async () => {
+  const { POST } = source('app/api/quiz/submit/route.ts', {
+    '@/lib/lesson-mode': { quizzesEnabled: false },
+    '@/lib/auth': authMock,
+    '@/lib/learning-activity': activityMock,
+    '@/lib/prisma': { prisma: { $transaction: () => assert.fail('unexpected write') } }
+  });
+  const response = await POST(post('/api/quiz/submit', { moduleId: 1, answers: [] }));
+  assert.equal(response.status, 404);
+});
+
+test('reading mode completes a lesson with archived questions only when all topics are read', async () => {
+  let stored = null;
+  const tx = {
+    $executeRaw: async () => 0,
+    module: { findFirst: async () => ({ id: 1, _count: { questions: 4 } }) },
+    userProgress: {
+      findUnique: async () => stored,
+      upsert: async ({ update }) => (stored = update)
+    }
+  };
+  const { POST } = source('app/api/progress/route.ts', {
+    '@/lib/lesson-mode': { quizzesEnabled: false },
+    '@/lib/auth': authMock, '@/lib/learning-activity': activityMock,
+    '@/lib/prisma': { prisma: { $transaction: async (work) => work(tx) } }
+  });
+  const save = (progressPct, status) => POST(post('/api/progress', { moduleId: 1, progressPct, status }));
+  assert.equal((await save(75, 'COMPLETED')).status, 400);
+  assert.equal(stored, null);
+  assert.equal((await save(75)).status, 200);
+  assert.equal(stored.status, 'IN_PROGRESS');
+  assert.equal((await save(100, 'IN_PROGRESS')).status, 200);
+  assert.equal(stored.status, 'COMPLETED');
+  const completedAt = stored.completedAt;
+  assert.ok(completedAt instanceof Date);
+  assert.equal((await save(10)).status, 200);
+  assert.equal(stored.progressPct, 100);
+  assert.equal(stored.completedAt, completedAt);
+});
+
 test('progress POST refuses unpublished modules and quiz completion before writing', async () => {
   for (const trainingModule of [null, { id: 1, _count: { questions: 1 } }]) {
     let writes = 0;
@@ -120,6 +160,7 @@ test('progress POST refuses unpublished modules and quiz completion before writi
       userProgress: { upsert: async () => { writes++; } }
     };
     const { POST } = source('app/api/progress/route.ts', {
+      '@/lib/lesson-mode': { quizzesEnabled: true },
       '@/lib/auth': authMock, '@/lib/learning-activity': activityMock,
       '@/lib/prisma': { prisma: { $transaction: async (work) => work(tx) } }
     });
@@ -152,6 +193,7 @@ test('simultaneous final quiz attempts serialize before counting and only one is
     try { return await work(tx); } finally { if (release) release(); }
   } };
   const { POST } = source('app/api/quiz/submit/route.ts', {
+    '@/lib/lesson-mode': { quizzesEnabled: true },
     '@/lib/auth': authMock,
     '@/lib/learning-activity': { recordLearningActivity: async () => { activityWrites++; } },
     '@/lib/prisma': { prisma }
@@ -172,6 +214,7 @@ test('quiz POST requires a published module and completed material before consum
       quizAttempt: { count: async () => { attemptsRead = true; return 0; } }
     };
     const { POST } = source('app/api/quiz/submit/route.ts', {
+      '@/lib/lesson-mode': { quizzesEnabled: true },
       '@/lib/auth': authMock, '@/lib/learning-activity': activityMock,
       '@/lib/prisma': { prisma: { $transaction: async (work) => work(tx) } }
     });
@@ -232,6 +275,35 @@ test('new modules stay private drafts and only include media supplied by the adm
   }
   const customBlocks = [{ type: 'text', title: 'Ready content', html: '<p>Custom content</p>' }];
   assert.deepEqual(await create({ contentBlocks: customBlocks }), customBlocks);
+});
+
+test('team queries expose contact links and published progress summaries only to the team view', async () => {
+  const selections = [];
+  const { fetchAdminConsoleData } = source('app/admin/_shared/fetchAdminData.ts', {
+    '@/lib/queries': { getAdminPortalPages: async () => [] },
+    '@/lib/prisma': { prisma: {
+      user: { findMany: async ({ select }) => {
+        selections.push(select);
+        if (!select.progresses) return [];
+        return [{
+          id: 'employee', name: 'Test', createdAt: new Date(), telegramUsername: 'Employee_test',
+          progresses: [{ moduleId: 1, status: 'IN_PROGRESS', progressPct: 50, lastSeenAt: new Date() }]
+        }];
+      } },
+      module: { count: async ({ where }) => { assert.deepEqual(where, { isPublished: true }); return 5; } },
+      brand: { findMany: async () => [] }
+    } }
+  });
+  const { users } = await fetchAdminConsoleData('users');
+  assert.equal(selections[0].telegramUsername, true);
+  assert.equal(selections[0].avatarUrl, true);
+  assert.deepEqual(selections[0].progresses.where, { module: { isPublished: true } });
+  assert.equal(users[0].learning.viewedPct, 10);
+  assert.equal(users[0].learning.completed, 0);
+  assert.equal(users[0].progresses, undefined);
+  await fetchAdminConsoleData('assignments');
+  assert.equal(selections[1].telegramUsername, undefined);
+  assert.equal(selections[1].progresses, undefined);
 });
 
 test('the admin content tree receives both draft and published module rows after refresh', async () => {

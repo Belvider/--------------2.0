@@ -111,6 +111,7 @@ test("module PATCH keeps existing question IDs, creates only new questions, and 
   const routePath = require.resolve("../app/api/admin/content/route");
   delete require.cache[routePath];
   loader._load = (request, parent, isMain) => {
+    if (request === "@/lib/lesson-mode") return { quizzesEnabled: true };
     if (request === "@/lib/auth") return { requireRole: async () => ({ id: "test-admin" }) };
     if (request === "@/lib/prisma") return { prisma: { $transaction: async (callback: (tx: typeof transaction) => Promise<unknown>) => callback(transaction) } };
     if (request === "@/lib/admin-audit") return { createAdminAuditLog: async () => undefined, getRequestIpAddress: () => null };

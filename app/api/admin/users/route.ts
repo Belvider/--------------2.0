@@ -5,6 +5,7 @@ import { z } from "zod";
 import { requireRole } from "@/lib/auth";
 import { createAdminAuditLog, getRequestIpAddress } from "@/lib/admin-audit";
 import { prisma } from "@/lib/prisma";
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import { buildDisplayName, getEditableNameParts, normalizeProfileText, parseDateInput } from "@/lib/user-profile";
 import { adminUserCreateSchema, adminUserUpdateSchema } from "@/lib/validators";
 
@@ -37,7 +38,7 @@ export async function GET() {
       _count: {
         select: {
           progresses: true,
-          attempts: true
+          attempts: quizzesEnabled
         }
       }
     }
@@ -80,6 +81,7 @@ export async function POST(request: Request) {
         email,
         passwordHash: await bcrypt.hash(data.password, 10),
         phone: normalizeProfileText(data.phone),
+        telegramUsername: data.telegramUsername ?? null,
         birthday: parseDateInput(data.birthday),
         city: normalizeProfileText(data.city),
         role: data.role ?? Role.SELLER,
@@ -98,6 +100,7 @@ export async function POST(request: Request) {
         middleName: true,
         email: true,
         phone: true,
+        telegramUsername: true,
         birthday: true,
         city: true,
         role: true,
@@ -162,6 +165,7 @@ export async function PATCH(request: Request) {
         middleName: true,
         email: true,
         phone: true,
+        telegramUsername: true,
         birthday: true,
         role: true,
         position: true,
@@ -244,6 +248,10 @@ export async function PATCH(request: Request) {
       updateData.phone = normalizeProfileText(data.phone);
     }
 
+    if (hasOwnProperty(data, "telegramUsername")) {
+      updateData.telegramUsername = data.telegramUsername;
+    }
+
     if (hasOwnProperty(data, "birthday")) {
       updateData.birthday = parseDateInput(data.birthday);
     }
@@ -284,6 +292,7 @@ export async function PATCH(request: Request) {
         lastName: true,
         middleName: true,
         phone: true,
+        telegramUsername: true,
         birthday: true,
         position: true,
         department: true,

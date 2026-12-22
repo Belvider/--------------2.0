@@ -41,6 +41,7 @@ model User {
   middleName   String?              @map("middle_name")
   email        String               @unique
   phone        String?
+  telegramUsername String?           @map("telegram_username") @db.VarChar(32)
   birthday     DateTime?
   avatarUrl    String?              @map("avatar_url")
   passwordHash String               @map("password_hash")

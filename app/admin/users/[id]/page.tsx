@@ -1,4 +1,5 @@
-﻿import Link from "next/link";
+import { quizzesEnabled } from "@/lib/lesson-mode";
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { Award, Clock3, FileBadge2, GraduationCap, History, LineChart, Shield, Sparkles } from "lucide-react";
 import { Role } from "@prisma/client";
@@ -6,6 +7,7 @@ import { AdminUserActions } from "@/components/admin/AdminUserActions";
 import { AdminUserAccessPanel } from "@/components/admin/AdminUserAccessPanel";
 import { AdminUserProfileForm } from "@/components/admin/AdminUserProfileForm";
 import { AssignedModulesSection } from "@/components/assignments/AssignedModulesSection";
+import { AdminProfileContact, AdminTelegramLink } from "@/components/admin/AdminProfileContact";
 import { UserAvatar } from "@/components/UserAvatar";
 import { requireAdminOrManagerPageUser } from "@/lib/guards";
 import { getProgressStatusLabel } from "@/lib/progress";
@@ -24,6 +26,7 @@ const auditFieldLabels: Record<string, string> = {
   middleName: "По батькові",
   email: "Email",
   phone: "Телефон",
+  telegramUsername: "Telegram",
   birthday: "Дата народження",
   role: "Роль",
   position: "Посада",
@@ -120,7 +123,7 @@ export default async function AdminUserProfilePage({ params }: PageProps) {
   const canEditProfile = currentUser.role === Role.ADMIN;
 
   return (
-    <>
+    <AdminProfileContact key={profile.user.id} username={profile.user.telegramUsername}>
       <section className="card relative overflow-hidden px-5 py-6 sm:px-6 sm:py-7 xl:px-8 xl:py-8">
         <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(circle_at_top_left,rgba(40,178,158,0.16),transparent_26%),linear-gradient(145deg,rgba(255,255,255,0.04),transparent_54%)]" />
 
@@ -147,18 +150,25 @@ export default async function AdminUserProfilePage({ params }: PageProps) {
             <span className="portal-chip mt-5 inline-flex">Профіль користувача</span>
             <h1 className="portal-page-title mt-4">{profile.user.name}</h1>
             <p className="portal-subtitle mt-3 max-w-2xl">
-              Детальний кабінет працівника для адміністратора: прогрес навчання, спроби тестів, сертифікати, бейджі,
+              Прогрес навчання, сертифікати, бейджі,
               історія активності й керування доступом.
             </p>
 
-            {currentUser.role === Role.ADMIN && <div className="mt-4 flex flex-wrap gap-2">
-              <Link href={`/admin/users/${profile.user.id}/profile`} className="focus-ring inline-flex items-center gap-2 rounded-full border border-[rgba(40,178,158,0.25)] bg-[rgba(40,178,158,0.08)] px-4 py-2 text-sm font-semibold text-[#8fe3d3]">
-                Навчальний профіль
-              </Link>
-              <a href="#profile-data" className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200">
-                {currentUser.id === profile.user.id ? "Редагувати мої дані" : "Редагувати дані"}
-              </a>
-            </div>}
+            {(canEditProfile || profile.user.telegramUsername) && (
+              <div className="mt-4 flex flex-wrap items-center gap-2">
+                <AdminTelegramLink />
+                {canEditProfile && (
+                  <>
+                    <Link href={`/admin/users/${profile.user.id}/profile`} className="focus-ring inline-flex items-center gap-2 rounded-full border border-[rgba(40,178,158,0.25)] bg-[rgba(40,178,158,0.08)] px-4 py-2 text-sm font-semibold text-[#8fe3d3]">
+                      Навчальний профіль
+                    </Link>
+                    <a href="#profile-data" className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/10 px-4 py-2 text-sm font-semibold text-slate-200">
+                      {currentUser.id === profile.user.id ? "Редагувати мої дані" : "Редагувати дані"}
+                    </a>
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="mt-5 flex flex-wrap gap-3">
               <span className="rounded-full border border-white/10 bg-white/[0.025] px-3 py-1.5 text-sm text-slate-600">
@@ -202,8 +212,8 @@ export default async function AdminUserProfilePage({ params }: PageProps) {
           <div className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
             <LineChart className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
           </div>
-          <p className="mt-4 text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Середній бал</p>
-          <p className="mt-3 font-[var(--font-heading)] text-4xl font-semibold text-ink">{profile.stats.avgScore}%</p>
+          <p className="mt-4 text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">{quizzesEnabled ? "Середній бал" : "У процесі"}</p>
+          <p className="mt-3 font-[var(--font-heading)] text-4xl font-semibold text-ink">{quizzesEnabled ? profile.stats.avgScore + "%" : profile.progressList.filter(row => row.status === "IN_PROGRESS").length}</p>
         </article>
 
         <article className="card p-5">
@@ -343,12 +353,12 @@ export default async function AdminUserProfilePage({ params }: PageProps) {
               </div>
               <div>
                 <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Активність</p>
-                <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">Тести та входи</h2>
+                <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">{quizzesEnabled ? "Тести та входи" : "Історія входів"}</h2>
               </div>
             </div>
 
             <div className="mt-5 space-y-4">
-              <div className="rounded-[24px] border border-white/10 bg-white/[0.025] p-4">
+              {quizzesEnabled && <div className="rounded-[24px] border border-white/10 bg-white/[0.025] p-4">
                 <p className="text-xs uppercase tracking-[0.18em] text-slate-500">Спроби тестів</p>
                 <div className="mt-3 space-y-3">
                   {profile.attempts.map((attempt) => (
@@ -361,7 +371,7 @@ export default async function AdminUserProfilePage({ params }: PageProps) {
                   ))}
                   {profile.attempts.length === 0 && <p className="text-sm text-slate-500">Спроб тестів ще немає.</p>}
                 </div>
-              </div>
+              </div>}
 
               <div className="rounded-[24px] border border-white/10 bg-white/[0.025] p-4">
                 <p className="text-xs uppercase tracking-[0.18em] text-slate-500">Останні входи</p>
@@ -431,6 +441,6 @@ export default async function AdminUserProfilePage({ params }: PageProps) {
           </article>
         </div>
       </section>
-    </>
+    </AdminProfileContact>
   );
 }

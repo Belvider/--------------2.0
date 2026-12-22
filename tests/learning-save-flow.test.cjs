@@ -6,6 +6,11 @@ const Module = require("node:module");
 const ts = require("typescript");
 const React = require("react");
 
+// Child components import CSS modules through Node's normal loader.
+require.extensions[".css"] = (file) => {
+  file.exports = { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) };
+};
+
 // Exercise the actual components' effects and event handlers with controlled
 // requests. No browser, real account, or database writes are needed.
 function componentHarness(relative, exportName, props, requestJson) {
@@ -56,13 +61,17 @@ function componentHarness(relative, exportName, props, requestJson) {
   const installed = Module.createRequire(filename);
   loaded.require = (request) => {
     if (request === "react") return react;
+    // Model the entire short lesson fitting on one screen, without a real DOM.
+    if (request === "@/lib/lesson-reading") return {
+      ...installed(request),
+      observeLesson: (_root, update) => update(0, [0])
+    };
     if (request === "next/navigation") return { useRouter: () => router };
     if (request === "@/lib/http-client") return { requestJson, getRequestError: (failure) => failure.message };
     if (request === "@test/timers") return {
       setTimeout(callback) { const id = ++timerId; timers.set(id, callback); return id; },
       clearTimeout(id) { timers.delete(id); }
     };
-    if (request.endsWith(".css")) return { __esModule: true, default: new Proxy({}, { get: (_, name) => String(name) }) };
     return installed(request);
   };
   loaded._compile('const { setTimeout, clearTimeout } = require("@test/timers");\n' + ts.transpileModule(fs.readFileSync(filename, "utf8"), {
@@ -114,6 +123,26 @@ const viewerProps = {
 };
 const quizLink = (harness) => harness.nodes().find((node) => node.type === "a" && node.props.href === "/module/42/quiz");
 
+test("module header and contents show the same live progress and unlock both quiz links together", async () => {
+  const saved = deferred();
+  const props = {
+    ...viewerProps,
+    hero: { initialStatus: "Не розпочато", completed: false, details: "Lesson", artwork: null, result: null }
+  };
+  const harness = componentHarness("components/module/ModuleViewer.tsx", "ModuleViewer", props, () => saved.promise);
+  const bars = () => harness.nodes().filter((node) => node.props?.role === "progressbar").map((node) => node.props["aria-valuenow"]);
+  const links = () => harness.nodes().filter((node) => node.props?.href === "/module/42/quiz");
+  try {
+    assert.deepEqual(bars(), [100, 100]);
+    harness.runTimers();
+    assert.equal(links().length, 0);
+    saved.resolve({ progress: { progressPct: 100 } });
+    await settle();
+    assert.deepEqual(bars(), [100, 100]);
+    assert.equal(links().length, 2);
+  } finally { harness.dispose(); }
+});
+
 test("local 100% does not open the quiz until its progress write is acknowledged", async () => {
   const saved = deferred();
   const writes = [];
@@ -123,6 +152,7 @@ test("local 100% does not open the quiz until its progress write is acknowledged
   });
   try {
     assert.equal(quizLink(harness), undefined);
+    assert.equal(writes.length, 1, "the save must start even on an immediate return to the dashboard");
     harness.runTimers();
     assert.deepEqual(writes, [{ url: "/api/progress", body: { moduleId: 42, progressPct: 100 } }]);
     assert.equal(quizLink(harness), undefined);

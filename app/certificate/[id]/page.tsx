@@ -63,12 +63,12 @@ export default async function CertificatePage({ params }: PageProps) {
 
       {/* Сертифікат */}
       <div className="mx-auto mt-6 max-w-2xl">
-        <div className="certificate-content overflow-hidden rounded-[20px] border border-[rgba(40,178,158,0.25)] bg-[rgba(15,11,23,0.96)] shadow-[0_24px_60px_rgba(0,0,0,0.4),0_0_0_1px_rgba(40,178,158,0.1)_inset]">
+        <div className="certificate-content overflow-hidden">
 
           {/* Верхня смуга */}
           <div className="h-1.5 bg-[linear-gradient(90deg,rgba(40,178,158,0.8),rgba(138,242,223,0.9),rgba(40,178,158,0.8))]" />
 
-          <div className="px-8 py-10 sm:px-12 sm:py-14 text-center">
+          <div className="px-5 py-8 sm:px-12 sm:py-14 text-center">
 
             {/* Логотип + мітка */}
             <div className="flex items-center justify-center gap-3">
@@ -77,7 +77,7 @@ export default async function CertificatePage({ params }: PageProps) {
               </div>
               <div className="text-left">
                 <p className="text-[10px] font-bold uppercase tracking-[0.25em] text-[color:var(--brand-strong)]">PineApple</p>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">Learning Portal</p>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-slate-500">Навчальний портал</p>
               </div>
             </div>
 
@@ -87,7 +87,7 @@ export default async function CertificatePage({ params }: PageProps) {
             </p>
 
             {/* Ім'я */}
-            <h1 className="mt-4 font-[var(--font-heading)] text-[2.2rem] font-semibold leading-tight tracking-[-0.04em] text-white sm:text-[2.8rem]">
+            <h1 className="mt-4 font-[var(--font-heading)] text-[1.85rem] font-bold leading-tight tracking-[-0.04em] text-white sm:text-[2.8rem]">
               {displayName}
             </h1>
 

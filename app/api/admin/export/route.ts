@@ -3,6 +3,7 @@ import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
 import { createAdminAuditLog, getRequestIpAddress } from "@/lib/admin-audit";
 import { prisma } from "@/lib/prisma";
+import { readingStatus } from "@/lib/lesson-mode";
 
 export async function GET(request: Request) {
   const user = await requireRole([Role.ADMIN, Role.MANAGER]);
@@ -40,7 +41,7 @@ export async function GET(request: Request) {
     "Дата завершення"
   ];
 
-  const rows = progress.map((item) => [
+  const rows = progress.map(readingStatus).map((item) => [
     item.user.name,
     item.user.email,
     item.user.role,

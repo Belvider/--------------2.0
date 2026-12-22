@@ -1,3 +1,6 @@
+import { quizzesEnabled, readingStatus, completedFilter } from "@/lib/lesson-mode";
+import { readingKey, readingPrefix, readState, resumePlace } from "@/lib/reading-state";
+import { nextReadingLesson } from "@/lib/lesson-reading";
 import { AssignmentTargetType, ProgressStatus } from "@prisma/client";
 import {
   getPortalPageSettingKey,
@@ -7,9 +10,10 @@ import {
   type PortalPageSlug
 } from "@/lib/portal-pages";
 import { prisma } from "@/lib/prisma";
-import { getActivityDay, shiftActivityDay } from "@/lib/activity-days";
+import { getActivityDay, getActivityStreak, shiftActivityDay } from "@/lib/activity-days";
+import { dashboardPreferences, lastVisitKey, personalPrefix, showcaseKey } from "@/lib/dashboard-preferences";
 import { getBestModuleScores, getQuizStatistics } from "@/lib/learning-statistics";
-import { buildLearningOverview } from "@/lib/learning-overview";
+import { buildLearningOverview, readingProgress, viewedPercentage } from "@/lib/learning-overview";
 
 export async function getPortalPageContent(slug: PortalPageSlug) {
   const setting = await prisma.appSetting.findUnique({
@@ -181,10 +185,15 @@ async function getResolvedAssignmentsForUser(userId: string, department?: string
         }
       },
       module: {
-        include: {
+        select: {
+          title: true,
+          description: true,
+          durationMin: true,
           category: {
-            include: {
-              brand: true
+            select: {
+              name: true,
+              slug: true,
+              brand: { select: { name: true, slug: true } }
             }
           }
         }
@@ -235,6 +244,7 @@ async function getResolvedAssignmentsForUser(userId: string, department?: string
         moduleId: true,
         status: true,
         progressPct: true,
+        lastSeenAt: true,
         completedAt: true
       }
     }),
@@ -252,7 +262,7 @@ async function getResolvedAssignmentsForUser(userId: string, department?: string
     })
   ]);
 
-  const progressMap = new Map(progresses.map((progress) => [progress.moduleId, progress]));
+  const progressMap = new Map(progresses.map((progress) => [progress.moduleId, readingStatus(progress)]));
   const certificateMap = new Map(certificates.map((certificate) => [certificate.moduleId, certificate]));
   const now = new Date();
   const dueSoonLimit = new Date(now.getTime() + ASSIGNMENT_DUE_SOON_DAYS * 24 * 60 * 60 * 1000);
@@ -466,7 +476,7 @@ export async function getAdminAssignmentsWorkspace(filters: AdminAssignmentsFilt
   ]);
 
   const progressMap = new Map(
-    progresses.map((progress) => [`${progress.userId}:${progress.moduleId}`, progress] as const)
+    progresses.map((progress) => [`${progress.userId}:${progress.moduleId}`, readingStatus(progress)] as const)
   );
   const certificateSet = new Set(certificates.map((certificate) => `${certificate.userId}:${certificate.moduleId}`));
   const now = new Date();
@@ -702,136 +712,64 @@ export async function getAdminAuditSummary() {
   };
 }
 
-export async function getDashboardData(userId: string) {
+export async function getDashboardData(userId: string, department?: string) {
   const now = new Date();
   const today = getActivityDay(now);
-  const sevenDaysAgo = new Date(now);
-  sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
-
-
-  const thirtyDaysAgo = new Date(now);
-  thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
+  const weekStart = shiftActivityDay(today, -6);
+  const monthStart = shiftActivityDay(today, -29);
 
   const [
-    totalModules,
-    totalModulesDuration,
-    completedModules,
-    currentProgress,
-    progressList,
-    newMaterials,
+    storedProgress,
     quizAttemptsAggregate,
-    userBadges,
     certificatesCount,
     leaderboardRaw,
     leaderboardUsers,
     leaderboardAttempts,
     assignmentsData,
     activityDays,
+    preferences,
     learningCatalog
   ] = await Promise.all([
-    prisma.module.count({ where: { isPublished: true } }),
-    prisma.module.aggregate({
-      where: { isPublished: true },
-      _sum: {
-        durationMin: true
-      }
-    }),
-    prisma.userProgress.count({
-      where: {
-        userId,
-        status: ProgressStatus.COMPLETED,
-        module: { isPublished: true }
-      }
-    }),
-    prisma.userProgress.findFirst({
-      where: {
-        userId,
-        status: ProgressStatus.IN_PROGRESS,
-        module: { isPublished: true }
-      },
-      orderBy: [{ lastSeenAt: "desc" }, { progressPct: "desc" }],
-      include: {
-        module: {
-          include: {
-            _count: { select: { questions: true } },
-            category: {
-              include: {
-                brand: true
-              }
-            }
-          }
-        }
-      }
-    }),
     prisma.userProgress.findMany({
       where: { userId, module: { isPublished: true } },
+      orderBy: [{ lastSeenAt: "desc" }, { progressPct: "desc" }, { moduleId: "asc" }],
       select: {
         moduleId: true,
         status: true,
         progressPct: true,
         completedAt: true,
-        lastSeenAt: true,
-        module: {
-          select: {
-            id: true,
-            title: true,
-            durationMin: true,
-            category: {
-              select: {
-                name: true,
-                brand: {
-                  select: {
-                    name: true
-                  }
-                }
-              }
-            }
-          }
-        }
+        lastSeenAt: true
       }
     }),
-    prisma.module.findMany({
-      where: { isPublished: true },
-      orderBy: { createdAt: "desc" },
-      take: 5,
-      include: {
-        category: {
-          include: {
-            brand: true
-          }
-        }
-      }
-    }),
-    prisma.quizAttempt.findMany({
+    quizzesEnabled ? prisma.quizAttempt.findMany({
       where: { userId, module: { isPublished: true } },
       select: { moduleId: true, score: true, passed: true }
-    }),
-    prisma.userBadge.findMany({
-      where: { userId },
-      include: {
-        badge: true
-      },
-      orderBy: { issuedAt: "desc" }
-    }),
+    }) : [],
     prisma.certificate.count({ where: { userId } }),
     prisma.userProgress.groupBy({
       by: ["userId"],
-      where: { status: ProgressStatus.COMPLETED, module: { isPublished: true } },
+      where: { ...completedFilter, module: { isPublished: true } },
       _count: { _all: true }
     }),
     prisma.user.findMany({
       select: { id: true, name: true, department: true }
     }),
-    prisma.quizAttempt.groupBy({
+    quizzesEnabled ? prisma.quizAttempt.groupBy({
       by: ["userId", "moduleId"],
       where: { module: { isPublished: true } },
       _max: { score: true }
-    }),
-    getResolvedAssignmentsForUser(userId),
+    }) : [],
+    getResolvedAssignmentsForUser(userId, department),
     prisma.learningActivity.groupBy({
       by: ["day"],
-      where: { userId, day: { gte: shiftActivityDay(today, -13), lte: today } },
+      // Do not truncate a streak that started more than a month ago.
+      where: { userId, day: { lte: today } },
       _count: { _all: true }
+    }),
+    prisma.appSetting.findMany({
+      where: { OR: [{ key: showcaseKey }, { key: lastVisitKey(userId) },
+        { key: { startsWith: readingPrefix(userId) } }, { key: { startsWith: personalPrefix(userId) } }] },
+      select: { key: true, value: true, updatedAt: true }, orderBy: { updatedAt: "desc" }
     }),
     prisma.module.findMany({
       where: { isPublished: true },
@@ -846,6 +784,8 @@ export async function getDashboardData(userId: string) {
         title: true,
         durationMin: true,
         isPublished: true,
+        createdAt: true,
+        updatedAt: true,
         _count: { select: { questions: true } },
         category: {
           select: {
@@ -857,6 +797,38 @@ export async function getDashboardData(userId: string) {
     })
   ]);
 
+  // Derive the summary, recent cards and resume target from the same lightweight
+  // catalog. The dashboard never needs the full lesson bodies.
+  const byId = new Map(learningCatalog.map(module => [module.id, module]));
+  const totalModules = learningCatalog.length;
+  const totalDurationMin = learningCatalog.reduce((sum, item) => sum + item.durationMin, 0);
+  const newMaterials = [...learningCatalog]
+    .sort((a, b) => (b.updatedAt ?? b.createdAt).getTime() - (a.updatedAt ?? a.createdAt).getTime() || b.id - a.id)
+    .slice(0, 3);
+  const progressList = storedProgress.map(readingStatus);
+  const progress = progressList.flatMap(row => {
+    const lesson = byId.get(row.moduleId);
+    return lesson ? [{ ...row, module: lesson }] : [];
+  });
+  const completedModules = progress.filter(row => row.status === ProgressStatus.COMPLETED).length;
+  const latest = progress.find(row => row.status === ProgressStatus.IN_PROGRESS);
+  const visit = preferences.find(row => row.key === lastVisitKey(userId));
+  const visited = typeof visit?.value === "number" ? byId.get(visit.value) : undefined;
+  const previous = visited && progress.find(row => row.moduleId === visited.id);
+  const resumeVisit = !!(visit && visited && previous?.status !== ProgressStatus.COMPLETED &&
+    (!latest || visit.updatedAt >= latest.lastSeenAt));
+  const currentProgress = resumeVisit && visited ? { module: visited, progressPct: previous?.progressPct ?? 0 } : latest;
+  const states = new Map(preferences.map(row => [row.key, row.value]));
+  function readingPlace(lesson: typeof learningCatalog[number], pct: number) {
+    const state = readState(states.get(readingKey(userId, lesson.id)), lesson.updatedAt?.toISOString());
+    return resumePlace(state, pct);
+  }
+  const readingQueue = progress.filter(row => row.status === ProgressStatus.IN_PROGRESS && row.progressPct < 100)
+    .map(({ module, progressPct }) => ({
+      id: module.id, title: module.title, brand: module.category.brand.name, category: module.category.name,
+      progressPct, place: readingPlace(module, progressPct),
+      remaining: Math.max(1, Math.round(module.durationMin * (100 - progressPct) / 100))
+    })).sort((a, b) => Number(b.id === currentProgress?.module.id) - Number(a.id === currentProgress?.module.id));
   const completedByUser = new Map(leaderboardRaw.map((item) => [item.userId, item._count._all]));
   const bestScoresByUser = new Map<string, Map<number, number>>();
   for (const attempt of leaderboardAttempts) {
@@ -889,9 +861,9 @@ export async function getDashboardData(userId: string) {
       || left.userId.localeCompare(right.userId, "en"));
 
   const progressPct = totalModules > 0 ? Math.round((completedModules / totalModules) * 100) : 0;
-  const inProgressModules = progressList.filter((item) => item.status === ProgressStatus.IN_PROGRESS).length;
-  const totalDurationMin = totalModulesDuration._sum.durationMin ?? 0;
-  const learnedMinutes = progressList.reduce((sum, item) => {
+  const viewedPct = viewedPercentage(progress.reduce((sum, row) => sum + readingProgress(row), 0), totalModules);
+  const inProgressModules = progress.filter((item) => item.status === ProgressStatus.IN_PROGRESS).length;
+  const learnedMinutes = progress.reduce((sum, item) => {
     if (item.status === ProgressStatus.COMPLETED) {
       return sum + item.module.durationMin;
     }
@@ -899,26 +871,33 @@ export async function getDashboardData(userId: string) {
     return sum + Math.round(item.module.durationMin * (item.progressPct / 100));
   }, 0);
   const remainingMinutes = Math.max(totalDurationMin - learnedMinutes, 0);
-  const completedLast7Days = progressList.filter(
-    (item) => item.status === ProgressStatus.COMPLETED && item.completedAt && item.completedAt >= sevenDaysAgo
-  ).length;
-  const completedLast30DaysItems = progressList.filter(
-    (item) => item.status === ProgressStatus.COMPLETED && item.completedAt && item.completedAt >= thirtyDaysAgo
-  );
-  const completedLast30Days = completedLast30DaysItems.length;
-  const completedMinutesLast30Days = completedLast30DaysItems.reduce((sum, item) => sum + item.module.durationMin, 0);
-  const activeDaysLast14 = activityDays.length;
-  const activityByDay = new Map(activityDays.map((item) => [item.day, item._count._all]));
-  const weeklyActivity = Array.from({ length: 7 }, (_, index) => {
-    const day = shiftActivityDay(today, index - 6);
+  const completed = progress.flatMap(row => row.status === ProgressStatus.COMPLETED && row.completedAt
+    ? [{ day: getActivityDay(row.completedAt), duration: row.module.durationMin }] : []);
+  const inMonth = completed.filter(row => row.day >= monthStart && row.day <= today);
+  const inWeek = inMonth.filter(row => row.day >= weekStart);
+  const completedLast7Days = inWeek.length;
+  const completedLast30Days = inMonth.length;
+  const completedMinutesLast30Days = inMonth.reduce((sum, item) => sum + item.duration, 0);
+  const fortnight = shiftActivityDay(today, -13);
+  const activeDaysLast14 = activityDays.filter(item => item.day >= fortnight).length;
+  const activityByDay = new Map(activityDays.map(item => [item.day, item._count._all]));
+  const monthlyActivity = Array.from({ length: 30 }, (_, index) => {
+    const day = shiftActivityDay(today, index - 29);
     return { day, modulesCount: activityByDay.get(day) ?? 0, isToday: day === today };
   });
+  const weeklyActivity = monthlyActivity.slice(-7);
+  const streak = getActivityStreak(activityByDay.keys(), today);
+  const revisit = progress.filter(row => row.status === ProgressStatus.COMPLETED && row.lastSeenAt &&
+    (row.module.updatedAt > row.lastSeenAt || getActivityDay(row.lastSeenAt) < weekStart))
+    .sort((a, b) => Number(b.module.updatedAt > b.lastSeenAt) - Number(a.module.updatedAt > a.lastSeenAt)
+      || a.lastSeenAt.getTime() - b.lastSeenAt.getTime())[0];
   const continueModuleRemainingMin =
     currentProgress && currentProgress.progressPct < 100
       ? Math.max(Math.round(currentProgress.module.durationMin * ((100 - currentProgress.progressPct) / 100)), 1)
       : 0;
   // Best score per module — more accurate than raw attempt average
   const dashBestByModule = getBestModuleScores(quizAttemptsAggregate);
+  const passedIds = new Set(quizAttemptsAggregate.filter(attempt => attempt.passed).map(attempt => attempt.moduleId));
   const dashBestScores = [...dashBestByModule.values()];
   const averageQuizScore = dashBestScores.length > 0
     ? Math.round(dashBestScores.reduce((s, v) => s + v, 0) / dashBestScores.length)
@@ -937,14 +916,21 @@ export async function getDashboardData(userId: string) {
     completedModules,
     inProgressModules,
     progressPct,
+    viewedPct,
+    readingQueue,
+    continuePlace: currentProgress ? readingPlace(currentProgress.module, currentProgress.progressPct) : null,
     continueModule: currentProgress?.module ?? null,
+    resumeVisit,
+    reviewModuleIds: [...dashBestByModule.keys()].filter(id => !passedIds.has(id)),
     continueModuleProgress: currentProgress?.progressPct ?? 0,
     continueModuleRemainingMin,
     newMaterials,
-    userBadges,
     certificatesCount,
     leaderboard,
-    assignments: assignmentsData.assignments,
+    assignments: assignmentsData.assignments.map(item => ({
+      ...item,
+      hasQuiz: quizzesEnabled && (byId.get(item.moduleId)?._count.questions ?? 0) > 0
+    })),
     assignmentSummary: assignmentsData.summary,
     totalDurationMin,
     learnedMinutes,
@@ -956,6 +942,11 @@ export async function getDashboardData(userId: string) {
     completedMinutesLast30Days,
     activeDaysLast14,
     weeklyActivity,
+    monthlyActivity,
+    streak,
+    completedMinutesLast7Days: inWeek.reduce((sum, row) => sum + row.duration, 0),
+    revisit: revisit ? { ...revisit.module, updated: revisit.module.updatedAt > revisit.lastSeenAt } : null,
+    ...dashboardPreferences(preferences, byId, userId),
     projectedCompletionDays,
     learningOverview: buildLearningOverview({ modules: learningCatalog, progress: progressList, attempts: quizAttemptsAggregate })
   };
@@ -1000,7 +991,7 @@ export async function getBrandBySlug(brandSlug: string) {
 }
 
 export async function getCategoryModules(brandSlug: string, categorySlug: string, userId: string) {
-  return prisma.category.findFirst({
+  const category = await prisma.category.findFirst({
     where: {
       slug: categorySlug,
       brand: {
@@ -1023,10 +1014,14 @@ export async function getCategoryModules(brandSlug: string, categorySlug: string
       }
     }
   });
+  if (!category) return null;
+  return { ...category, modules: category.modules.map(item => ({
+    ...item, progresses: item.progresses.map(readingStatus)
+  })) };
 }
 
 export async function getModuleDetails(moduleId: number, userId: string) {
-  return prisma.module.findFirst({
+  const lesson = await prisma.module.findFirst({
     where: { id: moduleId, isPublished: true },
     include: {
       category: {
@@ -1035,6 +1030,7 @@ export async function getModuleDetails(moduleId: number, userId: string) {
         }
       },
       questions: {
+        ...(quizzesEnabled ? {} : { take: 0 }),
         orderBy: { sortOrder: "asc" }
       },
       progresses: {
@@ -1044,14 +1040,47 @@ export async function getModuleDetails(moduleId: number, userId: string) {
       attempts: {
         where: { userId },
         orderBy: { attemptedAt: "desc" },
-        take: 5
+        take: quizzesEnabled ? 5 : 0
       }
     }
+  });
+  return lesson && { ...lesson, progresses: lesson.progresses.map(readingStatus) };
+}
+
+export async function getNextReadingLesson(brandId: number, moduleId: number, userId: string) {
+  const catalog = await prisma.module.findMany({
+    where: {
+      isPublished: true,
+      category: { brandId },
+      OR: [{ id: moduleId }, { progresses: { none: { userId, ...completedFilter } } }]
+    },
+    orderBy: [
+      { category: { sortOrder: "asc" } }, { category: { name: "asc" } }, { categoryId: "asc" },
+      { sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }
+    ],
+    select: {
+      id: true, title: true, durationMin: true, categoryId: true,
+      category: { select: { name: true } },
+      progresses: { where: { userId }, select: { progressPct: true }, take: 1 }
+    }
+  });
+  return nextReadingLesson(catalog, moduleId);
+}
+
+export async function getOtherPublishedLessons(categoryId: number, moduleId: number) {
+  return prisma.module.findMany({
+    where: { categoryId, isPublished: true, id: { not: moduleId } },
+    select: { id: true, contentBlocks: true },
+    orderBy: [{ sortOrder: "asc" }, { id: "asc" }]
   });
 }
 
 export async function getProfileData(userId: string) {
-  const [user, progressList, attempts, certificates, badges, assignmentsData, publishedModules, activityDays] = await Promise.all([
+  const moduleSummary = {
+    id: true, title: true, durationMin: true,
+    category: { select: { name: true, brand: { select: { name: true, slug: true } } } }
+  } as const;
+  const [user, storedProgress, attempts, certificates, badges, assignmentsData, publishedModules, activityDays] = await Promise.all([
     prisma.user.findUnique({
       where: { id: userId },
       select: {
@@ -1062,6 +1091,7 @@ export async function getProfileData(userId: string) {
         middleName: true,
         email: true,
         phone: true,
+        telegramUsername: true,
         birthday: true,
         avatarUrl: true,
         role: true,
@@ -1078,39 +1108,17 @@ export async function getProfileData(userId: string) {
     prisma.userProgress.findMany({
       where: { userId },
       orderBy: [{ completedAt: "desc" }, { lastSeenAt: "desc" }],
-      include: {
-        module: {
-          include: {
-            category: {
-              include: {
-                brand: true
-              }
-            }
-          }
-        }
-      }
+      include: { module: { select: moduleSummary } }
     }),
-    prisma.quizAttempt.findMany({
+    quizzesEnabled ? prisma.quizAttempt.findMany({
       where: { userId },
       orderBy: { attemptedAt: "desc" },
-      include: {
-        module: {
-          include: {
-            category: {
-              include: {
-                brand: true
-              }
-            }
-          }
-        }
-      }
-    }),
+      include: { module: { select: moduleSummary } }
+    }) : [],
     prisma.certificate.findMany({
       where: { userId },
       orderBy: { issuedAt: "desc" },
-      include: {
-        module: true
-      }
+      include: { module: { select: { title: true } } }
     }),
     prisma.userBadge.findMany({
       where: { userId },
@@ -1120,13 +1128,22 @@ export async function getProfileData(userId: string) {
     getResolvedAssignmentsForUser(userId),
     prisma.module.findMany({
       where: { isPublished: true },
-      select: { id: true, durationMin: true, category: { select: { brand: { select: { name: true, slug: true } } } } }
+      orderBy: [{ category: { brand: { sortOrder: "asc" } } }, { category: { sortOrder: "asc" } }, { sortOrder: "asc" }, { id: "asc" }],
+      select: moduleSummary
     }),
-    prisma.learningActivity.groupBy({
-      by: ["day"], where: { userId }, _count: { _all: true }, orderBy: { day: "asc" }
+    prisma.learningActivity.findMany({
+      where: { userId, day: { lte: getActivityDay() } },
+      select: { day: true, moduleId: true }, orderBy: [{ day: "asc" }, { viewedAt: "desc" }]
     })
   ]);
 
+  const byDay = new Map<string, number[]>();
+  for (const { day, moduleId } of activityDays) {
+    const ids = byDay.get(day);
+    if (ids) ids.push(moduleId);
+    else byDay.set(day, [moduleId]);
+  }
+  const progressList = storedProgress.map(readingStatus);
   const completedModules = progressList.filter((item) => item.status === ProgressStatus.COMPLETED).length;
 
   // Best score per module (not simple average of all attempts)
@@ -1147,7 +1164,7 @@ export async function getProfileData(userId: string) {
     certificates,
     badges,
     publishedModules,
-    activityDays: activityDays.map((item) => ({ day: item.day, count: item._count._all })),
+    activityDays: Array.from(byDay, ([day, ids]) => ({ day, count: ids.length, ids })),
     assignments: assignmentsData.assignments,
     assignmentSummary: assignmentsData.summary,
     stats: {
@@ -1205,18 +1222,17 @@ export async function getAdminOverview() {
     prisma.module.count({ where: { isPublished: true } }),
     prisma.certificate.count(),
     prisma.badge.count(),
-    prisma.quizAttempt.aggregate({
+    quizzesEnabled ? prisma.quizAttempt.aggregate({
       _count: { _all: true },
       _avg: { score: true }
+    }) : { _count: { _all: 0 }, _avg: { score: null } },
+    prisma.userProgress.count({
+      where: completedFilter
     }),
     prisma.userProgress.count({
       where: {
-        status: ProgressStatus.COMPLETED
-      }
-    }),
-    prisma.userProgress.count({
-      where: {
-        status: ProgressStatus.IN_PROGRESS
+        status: ProgressStatus.IN_PROGRESS,
+        ...(!quizzesEnabled && { progressPct: { lt: 100 } })
       }
     }),
     prisma.userProgress.count({
@@ -1382,14 +1398,14 @@ export async function getAdminOverview() {
         isPublished: false
       }
     }),
-    prisma.module.count({
+    quizzesEnabled ? prisma.module.count({
       where: {
         isPublished: true,
         questions: {
           none: {}
         }
       }
-    }),
+    }) : 0,
     getAdminAssignmentsWorkspace()
   ]);
 
@@ -1451,7 +1467,7 @@ export async function getAdminOverview() {
     failedLoginAttemptsLast7Days,
     successfulLoginAttemptsLast7Days,
     recentUsers,
-    recentActivity,
+    recentActivity: recentActivity.map(readingStatus),
     recentModules,
     recentLoginAttempts,
     departmentStats,

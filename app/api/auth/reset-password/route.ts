@@ -43,7 +43,7 @@ export async function POST(request: Request) {
       await tx.loginAttempt.deleteMany({ where: { email: user.email, successful: false } });
       return true;
     });
-    if (!reset) return NextResponse.json({ error: "Токен недійсний або протермінований" }, { status: 400 });
+    if (!reset) return NextResponse.json({ error: "Це посилання вже не діє. Попросіть адміністратора надати нове." }, { status: 400 });
     return clearAuthCookie(NextResponse.json({ message: "Пароль успішно оновлено. Увійдіть із новим паролем." }));
   } catch (error) {
     console.error(error);

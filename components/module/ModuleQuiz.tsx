@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { FormEvent, useMemo, useState } from "react";
 import { getRequestError, requestJson } from "@/lib/http-client";
+import { learningUpdated } from "@/lib/learning-updates";
 import { getMatchingOptions, hasMatchingAnswer, type MatchingOptions } from "@/lib/matching-quiz";
 import {
   AlertCircle,
@@ -148,6 +149,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
       body: JSON.stringify(payload)
     });
 
+    learningUpdated();
     setResult({
       score: data.score ?? 0,
       passed: data.passed ?? false,
@@ -157,7 +159,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
       questionResults: data.questionResults
     });
 
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0 });
     } catch (failure: unknown) {
       setError(getRequestError(failure, "Не вдалося перевірити тест"));
     } finally { setLoading(false); }
@@ -205,7 +207,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
 
             <div className="space-y-3 text-center sm:text-left">
               <div className="rounded-[14px] border border-white/10 bg-white/[0.03] px-5 py-3">
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">Правильних</p>
+                <p className="text-[11px] font-semibold tracking-normal text-slate-500">Правильних</p>
                 <p className="mt-1.5 font-[var(--font-heading)] text-2xl font-semibold text-white">
                   {result.correct}
                   <span className="text-base font-normal text-slate-500"> / {result.total}</span>
@@ -217,7 +219,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
                   ? "border-[rgba(40,178,158,0.2)] bg-[rgba(40,178,158,0.08)]"
                   : "border-[rgba(230,191,114,0.2)] bg-[rgba(230,191,114,0.07)]"
               }`}>
-                <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">Прохідний бал</p>
+                <p className="text-[11px] font-semibold tracking-normal text-slate-500">Прохідний бал</p>
                 <p className={`mt-1.5 font-[var(--font-heading)] text-2xl font-semibold ${
                   passed ? "text-[color:var(--brand-strong)]" : "text-[#e6bf72]"
                 }`}>
@@ -227,7 +229,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
 
               {!passed && result.attemptsLeft > 0 && (
                 <div className="rounded-[14px] border border-white/10 bg-white/[0.03] px-5 py-3">
-                  <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">Спроб залишилось</p>
+                  <p className="text-[11px] font-semibold tracking-normal text-slate-500">Спроб залишилось</p>
                   <p className="mt-1.5 font-[var(--font-heading)] text-2xl font-semibold text-white">
                     {result.attemptsLeft}
                   </p>
@@ -256,7 +258,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
           {/* Breakdown питань */}
           {result.questionResults && result.questionResults.length > 0 && (
             <div className="mt-8">
-              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">
+              <p className="mb-3 text-[11px] font-semibold tracking-normal text-slate-500">
                 Відповіді на запитання
               </p>
               <div className="grid gap-2 sm:grid-cols-2">
@@ -300,7 +302,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
                 </Link>
                 <Link
                   href="/brands"
-                  className="focus-ring inline-flex items-center justify-center gap-2 rounded-full bg-[linear-gradient(135deg,rgba(40,178,158,0.28),rgba(13,16,28,0.94))] border border-[rgba(40,178,158,0.32)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110"
+                  className="focus-ring portal-action disabled:opacity-60"
                 >
                   До каталогу
                   <ArrowRight className="size-4" aria-hidden="true" />
@@ -319,7 +321,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
                   <button
                     type="button"
                     onClick={handleRetry}
-                    className="focus-ring inline-flex items-center justify-center gap-2 rounded-full bg-[linear-gradient(135deg,rgba(230,191,114,0.22),rgba(13,16,28,0.94))] border border-[rgba(230,191,114,0.28)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110"
+                    className="focus-ring inline-flex items-center justify-center gap-2 rounded-full bg-[linear-gradient(135deg,rgba(230,191,114,0.22),rgba(22,23,24,0.94))] border border-[rgba(230,191,114,0.28)] px-5 py-3 text-sm font-semibold text-white transition hover:brightness-110"
                   >
                     <RefreshCw className="size-4" aria-hidden="true" />
                     Спробувати ще раз
@@ -341,7 +343,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
 
   /* ── Форма тесту ── */
   return (
-    <section id="quiz" className="card p-5 sm:p-6 lg:p-7">
+    <section id="quiz" className="card quiz-sheet">
 
       {/* Заголовок */}
       <header className="border-b border-white/[0.07] pb-5">
@@ -358,7 +360,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
 
           {/* Лічильник відповідей */}
           <div className="rounded-[16px] border border-white/10 bg-white/[0.03] px-5 py-4 text-center">
-            <p className="text-[11px] font-semibold uppercase tracking-[0.2em] text-slate-500">Відповідей</p>
+            <p className="text-[11px] font-semibold tracking-normal text-slate-500">Відповідей</p>
             <p className="mt-2 font-[var(--font-heading)] text-3xl font-semibold text-white">
               {answeredCount}
               <span className="text-lg font-normal text-slate-500"> / {prepared.length}</span>
@@ -400,7 +402,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
                     {String(index + 1).padStart(2, "0")}
                   </span>
                   <span className="hidden h-4 w-px bg-white/10 sm:block" />
-                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+                  <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-normal text-slate-500">
                     <TypeIcon className="size-3.5" aria-hidden="true" />
                     {typeConfig.label}
                   </span>
@@ -595,7 +597,7 @@ export function ModuleQuiz({ moduleId, questions, passScore }: ModuleQuizProps) 
           <button
             type="submit"
             disabled={loading}
-            className="focus-ring inline-flex items-center gap-2 rounded-full bg-[linear-gradient(135deg,rgba(40,178,158,0.28),rgba(13,16,28,0.94))] border border-[rgba(40,178,158,0.32)] px-5 py-2.5 text-sm font-semibold text-white shadow-[0_8px_20px_rgba(0,0,0,0.22)] transition hover:brightness-110 disabled:opacity-60"
+            className="focus-ring portal-action disabled:opacity-60"
           >
             <ShieldCheck className="size-4" aria-hidden="true" />
             {loading ? "Перевіряємо..." : "Завершити тест"}

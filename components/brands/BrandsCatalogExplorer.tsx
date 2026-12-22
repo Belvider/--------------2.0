@@ -1,9 +1,9 @@
 "use client";
 
-import Image from "next/image";
+import { ModuleArtwork } from "@/components/home/ModuleArtwork";
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { ArrowRight, Layers3, Search, Sparkles, SwatchBook } from "lucide-react";
+import { ArrowUpRight, Search } from "lucide-react";
 import { getBrandVisual } from "@/lib/brand-visuals";
 import { compareUkText } from "@/lib/ui";
 
@@ -37,15 +37,15 @@ const NEW_BRAND_SLUGS = new Set(["harman", "whoop", "portable-power"]);
 const BRAND_CONTEXT: Record<string, string> = {
   apple: "Екосистема та преміальна техніка",
   dyson: "Технології догляду та клімату",
-  garmin: "Навігація, спорт і outdoor",
+  garmin: "Спорт, навігація та активний відпочинок",
   marshall: "Портативне та домашнє аудіо",
-  jbl: "Bluetooth-аудіо й lifestyle-пристрої",
+  jbl: "Бездротові колонки й навушники",
   playstation: "Консолі, ігри та периферія",
   cameras: "Фото, відео та креативні сценарії",
   smeg: "Дизайнерська кухонна техніка",
-  harman: "Преміальне аудіо та car electronics",
-  whoop: "Відновлення, fitness і performance",
-  "portable-power": "Живлення, автономність і backup power"
+  harman: "Домашні та портативні аудіосистеми",
+  whoop: "Фітнес, сон і відновлення",
+  "portable-power": "Зарядні станції та резервне живлення"
 };
 
 function normalizeQuery(value: string) {
@@ -114,213 +114,65 @@ export function BrandsCatalogExplorer({ brands }: BrandCatalogExplorerProps) {
     });
   }, [preparedBrands, query, filter]);
 
-  const largestBrand = useMemo(
-    () =>
-      [...preparedBrands].sort(
-        (left, right) => right.modulesCount - left.modulesCount || compareUkText(left.name, right.name) || left.id - right.id
-      )[0],
-    [preparedBrands]
-  );
+  function visibleCategories(brand: (typeof preparedBrands)[number]) {
+    const term = normalizeQuery(query);
+    if (!term) return brand.featuredCategories;
+    const matches = brand.categories.filter(category => normalizeQuery(category.name).includes(term));
+    return matches.length ? matches : brand.featuredCategories;
+  }
 
-  const newestBrands = useMemo(() => preparedBrands.filter((brand) => brand.isNew).slice(0, 3), [preparedBrands]);
-
+  const newestBrands = preparedBrands.filter(brand => brand.isNew);
   return (
-    <>
-      <section className="card p-4 sm:p-6 xl:p-7">
-        <div className="grid gap-5 xl:grid-cols-[minmax(0,1.15fr)_minmax(320px,0.85fr)]">
-          <div className="space-y-5">
-            <div className="flex flex-wrap items-center gap-3">
-              <span className="portal-chip">Навігація по каталогу</span>
-              <span className="rounded-full border border-white/10 bg-white/[0.025] px-3 py-1.5 text-[11px] font-semibold uppercase tracking-[0.18em] text-slate-400">
-                {filteredBrands.length} у фокусі
-              </span>
-            </div>
-
-            <div>
-              <h2 className="portal-display-title text-2xl text-ink sm:text-[2rem]">
-                Знайдіть бренд швидше, ніж відкриється наступне питання клієнта
-              </h2>
-              <p className="mt-3 max-w-3xl text-sm leading-7 text-slate-600 sm:text-[15px]">
-                Тут ми зібрали всі брендові напрями в один компактний каталог. Можна шукати по бренду, продукту або
-                категорії й одразу переходити в потрібну гілку навчання без зайвих кроків.
-              </p>
-            </div>
-
-            <label className="focus-within:border-[color:var(--brand-strong)]/60 flex items-center gap-3 rounded-[24px] border border-white/10 bg-white/[0.03] px-4 py-3 transition">
-              <Search className="size-4 text-slate-500" aria-hidden="true" />
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Пошук по бренду, категорії або сценарію"
-                className="focus-ring w-full bg-transparent text-sm text-white placeholder:text-slate-500"
-              />
-            </label>
-
-            <div className="flex flex-wrap gap-2">
-              {FILTER_OPTIONS.map((option) => {
-                const isActive = option.key === filter;
-
-                return (
-                  <button
-                    key={option.key}
-                    type="button"
-                    onClick={() => setFilter(option.key)}
-                    className={`focus-ring inline-flex items-center justify-center rounded-full px-4 py-2 text-xs font-semibold uppercase tracking-[0.16em] transition ${
-                      isActive
-                        ? "border border-[color:var(--brand-strong)]/40 bg-[color:var(--brand-strong)]/15 text-[color:var(--brand-strong)]"
-                        : "border border-white/10 bg-white/[0.025] text-slate-300 hover:bg-white/[0.04]"
-                    }`}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-1">
-            <div className="rounded-[28px] border border-white/10 bg-white/[0.025] px-5 py-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Найобʼємніший бренд</p>
-                  <p className="portal-display-title-tight mt-3 text-2xl text-ink">{largestBrand?.name ?? "—"}</p>
-                </div>
-                <div className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[color:var(--brand-strong)]">
-                  <Layers3 className="size-5" aria-hidden="true" />
-                </div>
-              </div>
-              <p className="mt-4 text-sm leading-7 text-slate-600">
-                {largestBrand ? `${largestBrand.modulesCount} модулів у ${largestBrand.categoryCount} категоріях.` : "Каталог ще наповнюється."}
-              </p>
-              {largestBrand ? (
-                <Link
-                  href={`/brands/${largestBrand.slug}`}
-                  className="focus-ring mt-4 inline-flex items-center gap-2 text-sm font-semibold text-[color:var(--brand-strong)]"
-                >
-                  Перейти до бренду
-                  <ArrowRight className="size-4" aria-hidden="true" />
-                </Link>
-              ) : null}
-            </div>
-
-            <div className="rounded-[28px] border border-white/10 bg-white/[0.025] px-5 py-5">
-              <div className="flex items-center justify-between gap-3">
-                <div>
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Нові напрями</p>
-                  <p className="mt-3 font-[var(--font-heading)] text-2xl font-semibold text-ink">{newestBrands.length}</p>
-                </div>
-                <div className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03] text-[color:var(--brand-strong)]">
-                  <Sparkles className="size-5" aria-hidden="true" />
-                </div>
-              </div>
-              <div className="mt-4 flex flex-wrap gap-2">
-                {newestBrands.map((brand) => (
-                  <Link
-                    key={brand.id}
-                    href={`#brand-${brand.slug}`}
-                    className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-[11px] font-medium uppercase tracking-[0.16em] text-slate-300 transition hover:bg-white/[0.05]"
-                  >
-                    {brand.name}
-                  </Link>
-                ))}
-              </div>
-            </div>
-          </div>
+    <section aria-label="Пошук у каталозі">
+      <div className="collection-tools">
+        <label className="collection-search">
+          <Search size={18} aria-hidden="true" />
+          <input type="search" value={query} aria-label="Знайти бренд або категорію"
+            onChange={event => setQuery(event.target.value)} placeholder="Знайти бренд або категорію" />
+        </label>
+        <div className="collection-filters" role="group" aria-label="Фільтр брендів">
+          {FILTER_OPTIONS.map(option => (
+            <button key={option.key} type="button" className="focus-ring" aria-pressed={option.key === filter}
+              onClick={() => setFilter(option.key)}>{option.label}</button>
+          ))}
         </div>
-      </section>
-
-      <section className="grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4">
-        {filteredBrands.map((brand) => {
-          const visual = getBrandVisual(brand.slug, brand.logoUrl);
-
-          return (
-            <article
-              id={`brand-${brand.slug}`}
-              key={brand.id}
-              className="card group flex h-full flex-col p-4 hover-glow sm:p-5"
-            >
-              {/* Шапка: назва + "Новий" badge */}
-              <div className="flex items-start justify-between gap-2">
-                <h2 className="font-[var(--font-heading)] text-xl font-semibold text-white">{brand.name}</h2>
-                {brand.isNew && (
-                  <span className="mt-0.5 flex-none rounded-full border border-[rgba(40,178,158,0.28)] bg-[rgba(40,178,158,0.1)] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.18em] text-[color:var(--brand-strong)]">
-                    Новий
-                  </span>
-                )}
-              </div>
-
-              {/* Опис */}
-              <p className="mt-2 text-sm leading-6 text-slate-500 line-clamp-2">
-                {brand.contextLabel}
-              </p>
-
-              {/* Зображення */}
-              <div className="relative mt-4 h-[148px] overflow-hidden rounded-[14px] border border-white/[0.065] bg-white/[0.02] sm:h-[172px]">
-                <Image
-                  src={visual.src}
-                  alt={`Прев'ю бренду ${brand.name}`}
-                  fill
-                  sizes="(max-width: 640px) 100vw, (max-width: 1280px) 50vw, 25vw"
-                  className={visual.cardImageClassName ?? "object-contain p-3 sm:p-4"}
-                />
-              </div>
-
-              {/* Категорії — прості теги */}
-              <div className="mt-4 flex flex-wrap gap-1.5">
-                {brand.featuredCategories.map((category) => (
-                  <span
-                    key={category.id}
-                    className="rounded-full border border-white/[0.065] bg-white/[0.02] px-2.5 py-1 text-[11px] font-medium text-slate-400"
-                  >
-                    {category.name}
-                  </span>
-                ))}
-              </div>
-
-              {/* Лічильники */}
-              <div className="mt-3 flex gap-3 text-xs text-slate-500">
-                <span className="inline-flex items-center gap-1.5">
-                  <Layers3 className="size-3.5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                  {brand.categoryCount} категорій
-                </span>
-                <span className="inline-flex items-center gap-1.5">
-                  <SwatchBook className="size-3.5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                  {brand.modulesCount} модулів
-                </span>
-              </div>
-
-              {/* CTA */}
-              <div className="mt-auto pt-4">
-                <Link
-                  href={`/brands/${brand.slug}`}
-                  aria-label={`Відкрити бренд ${brand.name}`}
-                  className="focus-ring bg-ink inline-flex w-full items-center justify-center gap-2 rounded-full px-4 py-3 text-sm font-semibold"
-                >
-                  Відкрити бренд
-                  <ArrowRight className="size-4" aria-hidden="true" />
-                </Link>
-              </div>
-            </article>
-          );
-        })}
-      </section>
-
-      {filteredBrands.length === 0 ? (
-        <section className="card p-6 sm:p-7">
-          <div className="flex items-start gap-4">
-            <div className="inline-flex size-11 flex-none items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
-              <Search className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="portal-display-title text-2xl text-ink">Нічого не знайшли по цьому запиту</p>
-              <p className="mt-3 max-w-2xl text-sm leading-7 text-slate-600">
-                Спробуйте шукати по бренду, коротшій назві категорії або переключіться на інший фільтр. Наприклад:
-                Apple, аудіо, аксесуари, portable, whoop.
-              </p>
-            </div>
+      </div>
+      <div className="collection-results">
+        <span role="status">Показано {filteredBrands.length} із {brands.length}</span>
+        {!query && filter === "all" && newestBrands.length > 0 && (
+          <div>Нові напрями
+            {newestBrands.map(brand => <a key={brand.id} className="focus-ring" href={`#brand-${brand.slug}`}>{brand.name}</a>)}
           </div>
-        </section>
-      ) : null}
-    </>
+        )}
+      </div>
+      <div className="collection-grid">
+        {filteredBrands.map((brand, i) => (
+          <article key={brand.id} id={`brand-${brand.slug}`} className="card collection-tile" style={{ animationDelay: Math.min(i, 5) * 55 + "ms" }}>
+            <header>
+              <h2><Link href={`/brands/${brand.slug}`} className="focus-ring" aria-label={`Відкрити бренд ${brand.name}`}>{brand.name}</Link></h2>
+              <ArrowUpRight size={20} aria-hidden="true" />
+            </header>
+            <p>{brand.contextLabel}</p>
+            <ModuleArtwork brand={brand.name} category={brand.categories[0]?.name} title={brand.name} fallbackImage={getBrandVisual(brand.slug, brand.logoUrl).src} />
+            <div className="collection-tags">
+              {visibleCategories(brand).map(category => (
+                <Link className="focus-ring" key={category.id} href={`/brands/${brand.slug}/${category.slug}`}>{category.name}</Link>
+              ))}
+            </div>
+            <footer>
+              <span>Категорій {brand.categoryCount} · Модулів {brand.modulesCount}</span>
+              {brand.isNew && <strong>Новий</strong>}
+            </footer>
+          </article>
+        ))}
+      </div>
+      {filteredBrands.length === 0 && (
+        <div className="card collection-empty">
+          <h2>Брендів не знайдено</h2>
+          <p>Спробуйте іншу назву або змініть фільтр.</p>
+          <button className="focus-ring portal-secondary" onClick={() => { setFilter("all"); setQuery(""); }}>Скинути пошук</button>
+        </div>
+      )}
+    </section>
   );
 }

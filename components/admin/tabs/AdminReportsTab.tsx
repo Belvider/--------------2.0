@@ -1,5 +1,6 @@
 "use client";
 
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import { getRequestError, requestJson } from "@/lib/http-client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -114,8 +115,8 @@ export function AdminReportsTab({ brands, onNotice }: AdminReportsTabProps) {
     <div className="mt-6 space-y-5">
       {/* Фільтри */}
       <div className="grid gap-3 lg:grid-cols-3">
-        <input value={department} onChange={(e) => setDepartment(e.target.value)} placeholder="Фільтр по відділу" className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-slate-500" />
-        <select value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white">
+        <input value={department} onChange={(e) => setDepartment(e.target.value)} aria-label="Пошук за відділом" placeholder="Назва відділу" className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-slate-500" />
+        <select aria-label="Фільтр за брендом" value={brandFilter} onChange={(e) => setBrandFilter(e.target.value)} className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white">
           <option value="">Всі бренди</option>
           {brands.map((b) => <option key={b.id} value={b.slug}>{b.name}</option>)}
         </select>
@@ -125,7 +126,7 @@ export function AdminReportsTab({ brands, onNotice }: AdminReportsTabProps) {
       </div>
 
       {/* KPI */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="admin-metrics grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard label="Працівники" value={summary?.users ?? 0} />
         <StatCard label="Завершено" value={summary?.completedModules ?? 0} />
         <StatCard label="У процесі" value={summary?.inProgressModules ?? 0} />
@@ -133,9 +134,9 @@ export function AdminReportsTab({ brands, onNotice }: AdminReportsTabProps) {
       </div>
 
       {/* Analytics: 3 колонки */}
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className={quizzesEnabled ? "grid gap-4 xl:grid-cols-3" : "grid gap-4"}>
         {/* Найскладніші модулі */}
-        <article className="rounded-[14px] border border-white/10 bg-white/[0.025] p-4">
+        {quizzesEnabled && <article className="rounded-[14px] border border-white/10 bg-white/[0.025] p-4">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h3 className="font-[var(--font-heading)] text-base font-semibold text-white">Найскладніші модулі</h3>
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">за балом</span>
@@ -154,13 +155,13 @@ export function AdminReportsTab({ brands, onNotice }: AdminReportsTabProps) {
             ))}
             {!analytics?.hardestModules.length && <p className="text-xs text-slate-500 py-3">Недостатньо даних</p>}
           </div>
-        </article>
+        </article>}
 
-        {/* Модулі зі залипанням */}
+        {/* Незавершені модулі */}
         <article className="rounded-[14px] border border-white/10 bg-white/[0.025] p-4">
           <div className="mb-4 flex items-center justify-between gap-3">
-            <h3 className="font-[var(--font-heading)] text-base font-semibold text-white">Модулі зі залипанням</h3>
-            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">in progress</span>
+            <h3 className="font-[var(--font-heading)] text-base font-semibold text-white">Незавершені модулі</h3>
+            <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">У процесі</span>
           </div>
           <div className="space-y-2.5">
             {analytics?.stuckModules.map((m) => (
@@ -174,12 +175,12 @@ export function AdminReportsTab({ brands, onNotice }: AdminReportsTabProps) {
                 </div>
               </div>
             ))}
-            {!analytics?.stuckModules.length && <p className="text-xs text-slate-500 py-3">Немає залипань</p>}
+            {!analytics?.stuckModules.length && <p className="text-xs text-slate-500 py-3">Немає затримок у проходженні</p>}
           </div>
         </article>
 
         {/* Найслабші по людях */}
-        <article className="rounded-[14px] border border-white/10 bg-white/[0.025] p-4">
+        {quizzesEnabled && <article className="rounded-[14px] border border-white/10 bg-white/[0.025] p-4">
           <div className="mb-4 flex items-center justify-between gap-3">
             <h3 className="font-[var(--font-heading)] text-base font-semibold text-white">Ризикова група</h3>
             <span className="text-[10px] font-semibold uppercase tracking-[0.16em] text-slate-500">низький бал</span>
@@ -198,7 +199,7 @@ export function AdminReportsTab({ brands, onNotice }: AdminReportsTabProps) {
             ))}
             {!analytics?.weakestUsers.length && <p className="text-xs text-slate-500 py-3">Недостатньо спроб</p>}
           </div>
-        </article>
+        </article>}
       </div>
 
       {/* Повна таблиця */}

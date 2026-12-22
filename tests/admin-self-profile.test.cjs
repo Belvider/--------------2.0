@@ -157,8 +157,13 @@ function formHarness(overrides = {}) {
     useRef(initial) { const index = cursor++; hooks[index] ??= { current: initial }; return hooks[index]; },
     useMemo: compute => compute()
   };
+  const contact = {
+    username: overrides.user?.telegramUsername ?? null,
+    setUsername(username) { this.username = username; }
+  };
   const { AdminUserProfileForm } = loadSource("../components/admin/AdminUserProfileForm.tsx", {
     react,
+    "@/components/admin/AdminProfileContact": { useProfileContact: () => contact },
     "next/navigation": { useRouter: () => ({ refresh() { refreshes++; } }) },
     "@/lib/http-client": require("../lib/http-client.ts"),
     "@/lib/user-profile": require("../lib/user-profile.ts")
@@ -178,6 +183,8 @@ function formHarness(overrides = {}) {
   }
   return {
     nodes,
+    contact,
+    telegram: () => nodes().find(n => n.type === "input" && n.props.placeholder?.includes("t.me/")),
     submit: () => nodes().find(n => n.type === "form").props.onSubmit({ preventDefault() {} }),
     firstName: () => nodes().find(n => n.type === "input" && n.props.placeholder === "Ім'я"),
     lastName: () => nodes().find(n => n.type === "input" && n.props.placeholder === "Прізвище"),
@@ -257,5 +264,76 @@ test("pending profile saves cannot be submitted twice, and view-only forms never
     await readOnly.submit();
     assert.equal(readOnly.firstName().props.disabled, true);
     assert.equal(calls, 1);
+  } finally { global.fetch = original; }
+});
+
+
+test("Telegram contacts are normalized, audited and can be cleared independently", async () => {
+  const api = apiFixture();
+  for (const telegramUsername of ["@Name_123", " Name_123 ", "https://t.me/Name_123/", "t.me/Name_123"]) {
+    const response = await api.PATCH(patch({ userId: "current-admin", telegramUsername }));
+    assert.equal(response.status, 200);
+    assert.deepEqual(api.calls.updates.at(-1).data, { telegramUsername: "Name_123" });
+    assert.equal(api.calls.audits.at(-1).details.after.telegramUsername, "Name_123");
+  }
+  await api.PATCH(patch({ userId: "current-admin", telegramUsername: "  " }));
+  assert.deepEqual(api.calls.updates.at(-1).data, { telegramUsername: null });
+  await api.PATCH(patch({ userId: "current-admin", phone: "+380501234567" }));
+  assert.deepEqual(api.calls.updates.at(-1).data, { phone: "+380501234567" });
+});
+
+test("Telegram rejects external URLs, invitations, phone numbers and paths", async () => {
+  const api = apiFixture();
+  for (const telegramUsername of ["https://t.me.example.org/Name_123", "t.me/+Name_123", "https://t.me/Name_123?start=anything", "t.me/Name_123/4", "+380501234567", "12345678", "javascript:alert(1)", "@invalid handle", "a".repeat(33)]) {
+    assert.equal((await api.PATCH(patch({ userId: "current-admin", telegramUsername }))).status, 400);
+  }
+  assert.equal(api.calls.updates.length, 0);
+});
+
+test("the Telegram profile endpoint accepts only a signed-in user's own contact", async () => {
+  const writes = [];
+  let account = null;
+  const { PATCH } = loadSource("../app/api/profile/telegram/route.ts", {
+    "@/lib/auth": { requireUser: async () => account },
+    "@/lib/prisma": { prisma: { user: { update: async input => { writes.push(input); return input.data; } } } },
+    "@/lib/validators": require("../lib/validators.ts")
+  });
+  const data = { telegramUsername: "@Name_123" };
+  assert.equal((await PATCH(patch(data))).status, 401);
+  account = { id: "seller" };
+  for (const invalid of [{}, { ...data, userId: "other" }, { ...data, role: "ADMIN" }, { telegramUsername: "fake.url" }]) {
+    assert.equal((await PATCH(patch(invalid))).status, 400);
+  }
+  assert.equal(writes.length, 0);
+  assert.deepEqual(await (await PATCH(patch(data))).json(), { telegramUsername: "Name_123" });
+  assert.deepEqual(writes[0], { where: { id: "seller" }, data: { telegramUsername: "Name_123" }, select: { telegramUsername: true } });
+  assert.deepEqual(await (await PATCH(patch({ telegramUsername: "" }))).json(), { telegramUsername: null });
+});
+
+test("admin profile chat follows confirmed updates and unrelated saves omit unchanged contacts", async () => {
+  const original = global.fetch;
+  try {
+    const form = formHarness({ user: employee({ telegramUsername: "First_user" }) });
+    form.telegram().props.onChange({ target: { value: "t.me/Next_user" } });
+    global.fetch = async () => Response.json({ error: "Спробуйте ще раз" }, { status: 500 });
+    await form.submit();
+    assert.equal(form.contact.username, "First_user");
+    assert.equal(form.telegram().props.value, "t.me/Next_user");
+
+    const payloads = [];
+    global.fetch = async (_, options) => {
+      payloads.push(JSON.parse(options.body));
+      return Response.json({ user: { telegramUsername: payloads.length === 3 ? null : "Next_user" } });
+    };
+    await form.submit();
+    assert.equal(payloads[0].telegramUsername, "t.me/Next_user");
+    assert.equal(form.contact.username, "Next_user");
+    assert.equal(form.telegram().props.value, "Next_user");
+    await form.submit();
+    assert.equal(Object.hasOwn(payloads[1], "telegramUsername"), false);
+    form.telegram().props.onChange({ target: { value: "" } });
+    await form.submit();
+    assert.equal(payloads[2].telegramUsername, "");
+    assert.equal(form.contact.username, null);
   } finally { global.fetch = original; }
 });

@@ -1,25 +1,51 @@
 import { getAdminPortalPages } from "@/lib/queries";
 import { prisma } from "@/lib/prisma";
+import { quizzesEnabled } from "@/lib/lesson-mode";
+import { getActivityDay } from "@/lib/activity-days";
+import { summarizeTeamLearning, type AdminUserRow } from "@/lib/admin-team";
 
-export async function fetchAdminConsoleData() {
-  const [users, brandsRaw, portalPages] = await Promise.all([
+const userFields = {
+  id: true, name: true, email: true, role: true, department: true, position: true,
+  store: true, isActive: true, createdAt: true,
+  _count: { select: { progresses: true, attempts: quizzesEnabled } }
+} as const;
+
+async function fetchUsers(team: boolean): Promise<AdminUserRow[]> {
+  const orderBy = { name: "asc" } as const;
+  if (!team) return prisma.user.findMany({ orderBy, select: userFields });
+
+  const today = getActivityDay();
+  const [users, total] = await Promise.all([
     prisma.user.findMany({
-      orderBy: { name: "asc" },
+      orderBy,
       select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        department: true,
-        position: true,
-        store: true,
-        isActive: true,
-        createdAt: true,
-        _count: { select: { progresses: true, attempts: true } }
+        ...userFields,
+        telegramUsername: true,
+        avatarUrl: true,
+        progresses: {
+          where: { module: { isPublished: true } },
+          select: { moduleId: true, status: true, progressPct: true, lastSeenAt: true }
+        }
       }
     }),
-    prisma.brand.findMany({
-      where: { slug: { notIn: ["pineapple-academy"] } },
+    prisma.module.count({ where: { isPublished: true } })
+  ]);
+  return users.map(({ progresses, ...user }) => ({
+    ...user,
+    learning: summarizeTeamLearning(progresses, total, today)
+  }));
+}
+
+type Section = "users" | "assignments" | "content" | "reports" | "audit";
+export async function fetchAdminConsoleData(section?: Section) {
+  const needUsers = !section || section === "users" || section === "assignments";
+  const needCatalog = section !== "users" && section !== "audit";
+  const needPages = !section || section === "content";
+  const [users, brandsRaw, portalPages] = await Promise.all([
+    needUsers ? fetchUsers(section === "users") : [],
+    needCatalog ? prisma.brand.findMany({
+      // Academy lessons belong in the module search but are not public brands.
+      where: section === "content" ? {} : { slug: { notIn: ["pineapple-academy"] } },
       orderBy: { sortOrder: "asc" },
       include: {
         categories: {
@@ -41,8 +67,8 @@ export async function fetchAdminConsoleData() {
           }
         }
       }
-    }),
-    getAdminPortalPages()
+    }) : [],
+    needPages ? getAdminPortalPages() : []
   ]);
 
   const brandRows = brandsRaw.map((brand) => ({
@@ -72,7 +98,7 @@ export async function fetchAdminConsoleData() {
   }));
 
   return {
-    users: users.map((u) => ({ ...u, createdAt: u.createdAt.toISOString() })),
+    users: users.map((u) => ({ ...u, createdAt: new Date(u.createdAt).toISOString() })),
     brandRows,
     portalPages
   };

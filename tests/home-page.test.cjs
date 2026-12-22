@@ -11,7 +11,7 @@ function homeData(overrides = {}) {
   return {
     totalModules: 3, completedModules: 1, inProgressModules: 1, progressPct: 33,
     continueModule: null, continueModuleProgress: 0, activeDaysLast14: 0,
-    assignments: [], newMaterials: [], leaderboard: [], averageQuizScore: null,
+    assignments: [], newMaterials: [], leaderboard: [], averageQuizScore: null, reviewModuleIds: [],
     certificatesCount: 0,
     weeklyActivity: Array.from({ length: 7 }, (_, index) => ({
       day: `2026-10-${13 + index}`, modulesCount: 0, isToday: index === 6
@@ -33,7 +33,7 @@ function assignment(moduleId, title, overrides = {}) {
   };
 }
 
-async function renderHome(data) {
+async function renderHome(data, quizzesEnabled = true) {
   const cache = new Map();
   const user = { id: 'home-test-user', name: 'Любарщук Олег', firstName: 'Олег', role: 'SELLER' };
   function load(relative) {
@@ -45,13 +45,13 @@ async function renderHome(data) {
     cache.set(filename, loaded);
     const installed = Module.createRequire(filename);
     loaded.require = request => {
+      if (request === '@/lib/lesson-mode') return { quizzesEnabled };
       if (request === '@/lib/guards') return { requireAuthPageUser: async () => user };
       if (request === '@/lib/queries') return { getDashboardData: async userId => {
         assert.equal(userId, user.id);
         return data;
       } };
       if (request === '@/components/PortalShell') return { PortalShell: ({ children }) => React.createElement('main', null, children) };
-      if (request === '@/components/OnboardingModal') return { OnboardingModal: () => null };
       if (request === 'next/link') return { __esModule: true, default: ({ children, ...props }) => React.createElement('a', props, children) };
       if (request.endsWith('.module.css')) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
       if (request === '@/lib/prisma') throw new Error('Home SSR tests must not access a database');
@@ -78,6 +78,39 @@ function primaryAction(markup) {
   return { href: anchor[1].match(/href="([^"]+)"/)?.[1], content: anchor[2] };
 }
 
+test('reading mode has no quiz, practice or score prompts, even with older recommendation data', async () => {
+  const markup = await renderHome(homeData({
+    continueModule: learningModule(22, 'Телефони'), continueModuleProgress: 100,
+    reviewModuleIds: [22], learnedMinutes: 50, completedLast7Days: 1,
+    learningOverview: { brands: [], recommendations: [recommendation(41, 'continue', { quizReady: true })] }
+  }), false);
+  assert.equal(primaryAction(markup).href, '/module/22');
+  assert.doesNotMatch(markup, /\/quiz|тест|мініпрактика|Середній результат/iu);
+  assert.match(markup, /50 хв/);
+});
+
+test('the device story is optional and keeps the primary course action first', async () => {
+  const data = homeData({ continueModule: learningModule(22, 'Мій урок'), continueModuleProgress: 30 });
+  assert.doesNotMatch(await renderHome(data), /data-product-story|#product-story|3D-огляд/);
+  const markup = await renderHome({ ...data, learningOverview: {
+    brands: [{ id: 1, slug: 'apple', name: 'Apple', total: 3, completed: 0, viewedPct: 10 }],
+    recommendations: []
+  } });
+  assert.equal(primaryAction(markup).href, '/module/22#resume');
+  const story = markup.match(/<section[^>]*data-product-story[^>]*>([\s\S]*?)<\/section>/);
+  assert.ok(story && story.index > markup.indexOf('class="primaryButton'));
+  assert.equal(story[1].match(/aria-current="true"/g)?.length, 1);
+  assert.match(story[1], /aria-label="Наступний пристрій"/);
+  for (const model of ['iPhone 18 Pro', 'iPhone Duo', 'AirPods Max 2', 'Apple Watch Ultra 4']) {
+    assert.ok(story[1].includes('aria-label="' + model + '"'));
+  }
+  assert.match(story[1], /aria-label="Колір корпусу · iPhone 18 Pro"/);
+  assert.match(markup, /href="#product-story"/);
+  assert.doesNotMatch(markup, /3D-огляд|Огляд у 3D/);
+  assert.doesNotMatch(markup, /<canvas|data-native-model|\.glb/);
+  assert.match(story[1], /aria-pressed="false"/);
+});
+
 test('home prioritizes overdue work and removes that module from the remaining assignment list', async () => {
   const markup = await renderHome(homeData({
     continueModule: learningModule(22, 'Останній відкритий модуль'), continueModuleProgress: 70,
@@ -87,12 +120,23 @@ test('home prioritizes overdue work and removes that module from the remaining a
       assignment(44, 'Вже завершене призначення', { isCompleted: true })
     ]
   }));
-  assert.equal(primaryAction(markup).href, '/module/11');
+  assert.equal(primaryAction(markup).href, '/module/11#resume');
   assert.match(markup, /<h2 class="featureTitle">Прострочене призначення<\/h2>/);
   assert.equal(markup.split('Прострочене призначення').length - 1, 1);
   assert.match(markup, /Призначені вам/);
-  assert.match(markup, /href="\/module\/33"/);
+  assert.match(markup, /href="\/module\/33#resume"/);
   assert.doesNotMatch(markup, /Останній відкритий модуль|Вже завершене призначення/);
+});
+
+test('a due assignment can open its quiz even when another topic was visited more recently', async () => {
+  const data = homeData({
+    assignments: [assignment(11, 'Термінова тема', { isDueSoon: true, hasQuiz: true, progress: { progressPct: 100 } })],
+    continueModule: learningModule(22, 'Остання тема'), continueModuleProgress: 30
+  });
+  assert.equal(primaryAction(await renderHome(data)).href, '/module/11/quiz');
+  const review = await renderHome({ ...data, reviewModuleIds: [11] });
+  assert.equal(primaryAction(review).href, '/module/11');
+  assert.match(primaryAction(review).content, /Повторити матеріал/);
 });
 
 test('a fully viewed material with questions directs the next action to its quiz', async () => {
@@ -113,6 +157,13 @@ test('a fully viewed material without questions keeps its action on the material
   assert.equal(action.href, '/module/22');
   assert.match(action.content, /Продовжити навчання/);
   assert.doesNotMatch(markup, /href="\/module\/22\/quiz"|Перейти до тесту/);
+});
+
+test('the dashboard ring includes partial reading without reporting a passed module', async () => {
+  const html = await renderHome(homeData({ totalModules: 73, progressPct: 0, viewedPct: 0.2, completedModules: 0, inProgressModules: 1 }));
+  assert.match(html, /aria-label="Переглянуто матеріалів каталогу"[^>]+aria-valuenow="0.2"/);
+  assert.match(html, /0,2<span>%<\/span>/);
+  assert.match(html, /Завершено<\/dt><dd>0/);
 });
 
 test('an empty catalog renders honest zero progress and the no-result state without crashing', async () => {
@@ -165,12 +216,37 @@ test('a new learner gets a concrete next module without duplicating it in recomm
   assert.match(markup, /Далі у вашому маршруті/);
 });
 
+test('the featured product offers details and colors without adding controls inside recommendation links', async () => {
+  const markup = await renderHome(homeData({
+    continueModule: learningModule(1, 'Лінійка iPhone'), continueModuleProgress: 60,
+    learningOverview: { brands: [], recommendations: [
+      recommendation(2, 'next', { ...learningModule(2, 'Моделі iPhone') })
+    ] }
+  }));
+  assert.match(markup, /aria-label="Колір iPhone 18 Pro"/);
+  assert.match(markup, /aria-label="Роздивитися деталь — Камери"/);
+  assert.match(markup, /aria-label="Льодовиковий"[^>]*aria-pressed="true"/);
+  const card = markup.match(/<a [^>]*href="\/module\/2"[^>]*>([\s\S]*?)<\/a>/);
+  assert.ok(card);
+  assert.match(card[1], /iphone-duo-star-white/);
+  assert.doesNotMatch(card[1], /<button/);
+  assert.equal(primaryAction(markup).href, '/module/1#resume');
+});
+
+test('custom categories without a photo retain a working lesson and show no unrelated device controls', async () => {
+  const topic = learningModule(3, 'Знайомство з командою');
+  topic.category = { name: 'Вступ', brand: { name: 'Академія' } };
+  const markup = await renderHome(homeData({ continueModule: topic, progressPct: 0 }));
+  assert.equal(primaryAction(markup).href, '/module/3');
+  assert.doesNotMatch(markup, /Роздивитися деталь|Колір iPhone|stroke-dashoffset=/);
+});
+
 test('recommendations distinguish a quiz-ready continuation from a material to review', async () => {
   const markup = await renderHome(homeData({
     continueModule: learningModule(22, 'Основний модуль'), continueModuleProgress: 70,
     learningOverview: { brands: [], recommendations: [recommendation(41, 'continue', { progressPct: 100, quizReady: true }), recommendation(42, 'review', { progressPct: 100, quizReady: true })] }
   }));
-  assert.equal(primaryAction(markup).href, '/module/22');
+  assert.equal(primaryAction(markup).href, '/module/22#resume');
   assert.match(markup, /href="\/module\/41\/quiz"/);
   assert.match(markup, /href="\/module\/42"/);
   assert.doesNotMatch(markup, /href="\/module\/42\/quiz"/);

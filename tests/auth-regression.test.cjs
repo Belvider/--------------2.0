@@ -167,7 +167,12 @@ function hookComponent(relative, name, props = {}, extraMocks = {}) {
     'next/navigation': { useRouter: () => ({ push() {}, refresh() {} }), useSearchParams: () => new URLSearchParams({ token: 'one-time-test-token' }) },
     ...extraMocks
   })[name];
-  return () => { cursor = 0; return component(props); };
+  return () => {
+    cursor = 0;
+    const tree = component(props);
+    // Follow a keyed form wrapper, whose state resets when a new link is opened.
+    return typeof tree.type === 'function' ? tree.type(tree.props) : tree;
+  };
 }
 
 function find(tree, predicate) {
@@ -205,6 +210,23 @@ test('login, registration and reset restore submit controls after network, JSON 
       }
     }
   } finally { global.fetch = originalFetch; global.FormData = OriginalFormData; }
+});
+
+test('a successful one-time reset leads back to login and cannot be submitted again', async t => {
+  t.mock.method(global, 'fetch', async () => Response.json({ message: 'Пароль змінено' }));
+  const form = new FormData();
+  form.set('password', 'SamplePass123');
+  const render = hookComponent('components/auth/ResetPasswordForm.tsx', 'ResetPasswordForm');
+  const submit = render().props.onSubmit;
+  const OriginalFormData = global.FormData;
+  try {
+    global.FormData = class { constructor() { return form; } };
+    await submit({ preventDefault() {}, currentTarget: {} });
+  } finally { global.FormData = OriginalFormData; }
+  const result = render();
+  assert.equal(find(result, element => element.type === 'form'), undefined);
+  assert.ok(find(result, element => element.props?.href === '/login'));
+  assert.match(text(find(result, element => element.props?.role === 'status')), /Пароль змінено/);
 });
 
 test('both administrator access actions become retryable after network or non-JSON failures', async () => {

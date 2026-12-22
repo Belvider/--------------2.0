@@ -24,8 +24,8 @@ test('the card review preserves positional search targets, device ordering and e
     }
   }
   assert.ok(parseLearningGuide(guide,2));
-  assert.equal(guide.models3d[0].viewer.provider,'local');
-  assert.equal(guide.models3d[0].viewer.assetId,'iphone-15-pro-max');
+  assert.equal(guide.models3d, undefined);
+  assert.ok(guide.sources.some(source => source.id === 'spec-15-pro-max'));
 });
 
 test('every audited textual card field has source coverage and every model retains its own official specification', () => {

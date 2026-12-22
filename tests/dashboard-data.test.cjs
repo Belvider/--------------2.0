@@ -6,7 +6,7 @@ const Module = require('node:module');
 const ts = require('typescript');
 
 // Load the real query and date helpers without connecting to a database.
-function loadDashboardQuery(prisma) {
+function loadDashboardQuery(prisma, quizzesEnabled = true) {
   const cache = new Map();
   function load(relative) {
     const filename = path.resolve(__dirname, '..', relative);
@@ -17,6 +17,9 @@ function loadDashboardQuery(prisma) {
     cache.set(filename, loaded);
     const installed = Module.createRequire(filename);
     loaded.require = request => {
+      if (request === '@/lib/lesson-mode' && quizzesEnabled) {
+        return { quizzesEnabled, readingStatus: row => row, completedFilter: { status: 'COMPLETED' } };
+      }
       if (request === '@/lib/prisma') return { prisma };
       if (request === '@/lib/portal-pages') return {};
       if (request.startsWith('@/')) return load(request.slice(2) + '.ts');
@@ -30,7 +33,7 @@ function loadDashboardQuery(prisma) {
   return load('lib/queries.ts').getDashboardData;
 }
 
-function fixture({ currentPct = 25, activities = [], users = [
+function fixture({ settings = [], currentPct = 25, quizzesEnabled = true, activities = [], users = [
   { id: 'learner', name: 'Learner', department: '' },
   { id: 'draft-only', name: 'Draft learner', department: '' },
   { id: 'newcomer', name: 'New learner', department: '' }
@@ -38,6 +41,7 @@ function fixture({ currentPct = 25, activities = [], users = [
   const calls = [];
   const modules = [1, 2, 3, 4].map(id => ({
     id, title: `Module ${id}`, isPublished: id !== 4, durationMin: id === 4 ? 200 : 20,
+    createdAt: new Date(2026, 9, [1, 3, 2, 4][id - 1]),
     _count: { questions: id === 2 ? 3 : 0 },
     category: { name: 'Category', brand: { id: 1, name: 'Brand', slug: 'brand' } }
   }));
@@ -61,20 +65,19 @@ function fixture({ currentPct = 25, activities = [], users = [
     return rows.filter(row =>
       (!where.userId || (typeof where.userId === 'string' ? row.userId === where.userId : where.userId.in.includes(row.userId))) &&
       (!where.status || row.status === where.status) &&
+      (!where.OR || where.OR.some(part => part.status === row.status && (!part.progressPct || row.progressPct >= part.progressPct.gte))) &&
       (!where.module?.isPublished || row.module.isPublished)
     );
   }
   const prisma = {
     module: {
-      count: async () => modules.filter(row => row.isPublished).length,
-      aggregate: async () => ({ _sum: { durationMin: 60 } }),
-      findMany: async () => modules.filter(row => row.isPublished)
+      findMany: async query => {
+        calls.push({ name: 'catalog', query });
+        return modules.filter(row => row.isPublished === query.where.isPublished);
+      }
     },
     userProgress: {
-      count: async query => filtered(progress, query.where).length,
-      findMany: async query => filtered(progress, query.where),
-      findFirst: async query => {
-        calls.push({ name: 'currentProgress', query });
+      findMany: async query => {
         return filtered(progress, query.where).sort((left, right) => {
           for (const order of query.orderBy) {
             const [key, direction] = Object.entries(order)[0];
@@ -82,7 +85,7 @@ function fixture({ currentPct = 25, activities = [], users = [
             if (difference) return direction === 'desc' ? -difference : difference;
           }
           return 0;
-        })[0] ?? null;
+        });
       },
       groupBy: async query => {
         calls.push({ name: 'leaderboardProgress', query });
@@ -104,6 +107,7 @@ function fixture({ currentPct = 25, activities = [], users = [
         return [...best.values()];
       }
     },
+    appSetting: { findMany: async () => settings },
     userBadge: { findMany: async () => [] },
     certificate: { count: async () => 0 },
     user: {
@@ -117,12 +121,23 @@ function fixture({ currentPct = 25, activities = [], users = [
     learningActivity: {
       groupBy: async query => {
         calls.push({ name: 'activity', query });
-        return activities.filter(row => row.day >= query.where.day.gte && row.day <= query.where.day.lte);
+        return activities.filter(row => (!query.where.day.gte || row.day >= query.where.day.gte) && row.day <= query.where.day.lte);
       }
     }
   };
-  return { getDashboardData: loadDashboardQuery(prisma), calls, users };
+  return { getDashboardData: loadDashboardQuery(prisma, quizzesEnabled), calls, users };
 }
+
+test('reading mode counts previously read lessons and resumes the next unfinished one', async () => {
+  const { getDashboardData } = fixture({ currentPct: 100, quizzesEnabled: false });
+  const data = await getDashboardData('learner');
+  assert.equal(data.completedModules, 2);
+  assert.equal(data.inProgressModules, 1);
+  assert.equal(data.continueModule.id, 3);
+  assert.equal(data.averageQuizScore, null);
+  assert.deepEqual(data.reviewModuleIds, []);
+  assert.ok(data.learningOverview.recommendations.every(item => !item.quizReady && item.reason !== 'review'));
+});
 
 test('home metrics, quiz averages and leaderboard exclude unpublished modules', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-25T22:30:00Z') });
@@ -132,6 +147,7 @@ test('home metrics, quiz averages and leaderboard exclude unpublished modules', 
   assert.equal(data.completedModules, 1);
   assert.equal(data.inProgressModules, 2);
   assert.equal(data.progressPct, 33);
+  assert.equal(data.viewedPct, 68.3);
   assert.equal(data.learnedMinutes, 41);
   assert.equal(data.remainingMinutes, 19);
   assert.equal(data.completedLast7Days, 1);
@@ -206,10 +222,11 @@ test('continue action uses the most recently studied published module and retain
   assert.equal(quizReady.continueModuleProgress, 100);
   assert.equal(quizReady.continueModuleRemainingMin, 0);
   assert.equal(quizReady.continueModule._count.questions, 3);
-  assert.deepEqual(calls.find(call => call.name === 'currentProgress').query.include.module.include._count, { select: { questions: true } });
+  assert.deepEqual(quizReady.newMaterials.map(item => item.id), [2, 3, 1]);
+  assert.deepEqual(calls.find(call => call.name === 'catalog').query.select._count, { select: { questions: true } });
 });
 
-test('activity uses Kyiv calendar days across DST, fills empty days and shares one 14-day query', async t => {
+test('activity uses Kyiv calendar days across DST, fills empty days and shares one query for the activity streak', async t => {
   t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-10-25T22:30:00Z') });
   const { getDashboardData, calls } = fixture({ activities: [
     { day: '2026-10-12', _count: { _all: 5 } },
@@ -232,7 +249,10 @@ test('activity uses Kyiv calendar days across DST, fills empty days and shares o
   ]);
   const activityCalls = calls.filter(call => call.name === 'activity');
   assert.equal(activityCalls.length, 1);
-  assert.deepEqual(activityCalls[0].query.where, { userId: 'learner', day: { gte: '2026-10-13', lte: '2026-10-26' } });
+  assert.deepEqual(activityCalls[0].query.where, { userId: 'learner', day: { lte: '2026-10-26' } });
+  assert.equal(data.streak, 2);
+  assert.equal(data.monthlyActivity.length, 30);
+  assert.equal(data.monthlyActivity.filter(day => day.modulesCount > 0).length, 5);
 });
 
 test('no recorded activity yields a complete seven-day empty state', async t => {
@@ -243,4 +263,28 @@ test('no recorded activity yields a complete seven-day empty state', async t => 
   assert.equal(data.weeklyActivity.length, 7);
   assert.equal(data.weeklyActivity.every(day => day.modulesCount === 0), true);
   assert.equal(data.weeklyActivity.filter(day => day.isToday).length, 1);
+});
+
+
+test("a newer visit resumes an unfinished lesson without granting any learning credit", async () => {
+  const visit = { key: 'home_last_visit_v1:learner', updatedAt: new Date('2026-10-26T13:30:00Z') };
+  const result = async value => fixture({ settings: [{ ...visit, value }] }).getDashboardData('learner');
+  const data = await result(3);
+  assert.equal(data.continueModule.id, 3);
+  assert.equal(data.continueModuleProgress, 80);
+  assert.equal(data.completedModules, 1);
+  assert.equal(data.streak, 0);
+  for (const id of [1, 4, 999]) assert.equal((await result(id)).continueModule.id, 2);
+});
+
+test('saved items respect the user, exact module anchor and publication status', async () => {
+  const record = (user, moduleId, topic) => {
+    const anchor = 'module-' + topic + '-topic-1-product-1-spec-1';
+    return { key: 'home_saved_v1:' + user + ':' + moduleId + ':' + anchor, value: { moduleId, anchor, title: 'Display' } };
+  };
+  const { getDashboardData } = fixture({ settings: [
+    record('learner', 2, 2), record('learner', 1, 2), record('other', 3, 3), record('learner', 4, 4)
+  ] });
+  const data = await getDashboardData('learner');
+  assert.deepEqual(data.saved.map(row => row.moduleId), [2]);
 });

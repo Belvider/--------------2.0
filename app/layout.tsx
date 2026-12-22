@@ -1,15 +1,11 @@
 import type { Metadata } from "next";
-import { Manrope } from "next/font/google";
+import "@fontsource-variable/manrope";
 import "@/app/globals.css";
-import { GlobalSearch } from "@/components/GlobalSearch";
-import { ScrollToTopButton } from "@/components/ScrollToTopButton";
-
-const manrope = Manrope({
-  subsets: ["latin", "cyrillic"],
-  weight: ["300", "400", "500", "600", "700", "800"],
-  variable: "--font-ui",
-  display: "swap"
-});
+import "@/styles/portal.css";
+import "@/styles/catalog.css";
+import "@/styles/motion.css";
+import "@/styles/saved.css";
+import { SiteMotion } from "@/components/SiteMotion";
 
 export const metadata: Metadata = {
   title: "Портал навчання персоналу",
@@ -33,11 +29,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="uk-UA" className={manrope.variable}>
+    <html lang="uk-UA">
       <body>
+        <SiteMotion />
         {children}
-        <GlobalSearch />
-        <ScrollToTopButton />
       </body>
     </html>
   );

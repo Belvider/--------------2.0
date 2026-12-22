@@ -1,3 +1,4 @@
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import { Prisma, QuestionType, Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { z } from "zod";
@@ -70,7 +71,9 @@ function buildFactsItems(title: string, facts?: string[]) {
   return [
     `Почніть наповнення модуля «${title}» з ключових переваг продукту.`,
     "Додайте сценарії консультації, типові заперечення та підбір аксесуарів.",
-    "Після базового наповнення можна окремо додати тестові питання."
+    quizzesEnabled
+      ? "Після базового наповнення можна окремо додати тестові питання."
+      : "Наведіть приклад, як пояснити клієнту різницю між моделями."
   ];
 }
 
@@ -227,7 +230,7 @@ const updateSchema = z.discriminatedUnion("entity", [
     sortOrder: z.number().int().min(0),
     isPublished: z.boolean(),
     contentBlocks: z.unknown(),
-    questions: z.array(adminQuizQuestionSchema),
+    questions: quizzesEnabled ? z.array(adminQuizQuestionSchema) : z.array(adminQuizQuestionSchema).max(0).default([]),
     deletedQuestionIds: z.array(z.number().int().positive()).default([])
   })
 ]);
@@ -612,8 +615,9 @@ export async function PATCH(request: Request) {
         }
       });
       if (!previousModule) throw new QuizQuestionInputError("Модуль не знайдено", 404);
+      if (!quizzesEnabled && moduleData.deletedQuestionIds.length) throw new QuizQuestionInputError("Редагування запитань вимкнено");
       const existingQuestions = await tx.quizQuestion.findMany({ where: { moduleId: moduleData.id }, select: { id: true } });
-      const idError = validateQuestionIds(moduleData.questions, existingQuestions.map((question) => question.id), moduleData.deletedQuestionIds);
+      const idError = quizzesEnabled && validateQuestionIds(moduleData.questions, existingQuestions.map((question) => question.id), moduleData.deletedQuestionIds);
       if (idError) throw new QuizQuestionInputError(idError);
 
       const updatedModule = await tx.module.update({

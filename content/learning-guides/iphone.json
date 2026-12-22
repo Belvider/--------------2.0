@@ -878,36 +878,6 @@
         "pitfall": "Рекомендувати складаний формат без перевірки потрібних застосунків, зручності корпусу та підтримки eSIM оператором."
       }
     ],
-    "models3d": [
-      {
-        "title": "iPhone 15 Pro Max",
-        "url": "https://support.apple.com/en-us/111828",
-        "variant": "Незалежна авторська 3D-візуалізація iPhone 15 Pro Max.",
-        "note": "Огляд форми корпусу, камер і кнопок. Кольори, комплектацію та характеристики звіряйте за офіційною специфікацією.",
-        "viewer": {
-          "provider": "local",
-          "assetId": "iphone-15-pro-max",
-          "uid": "df17520841214c1792fb8a44c6783ee7",
-          "author": "polyman Studio",
-          "authorUrl": "https://sketchfab.com/Polyman_3D",
-          "sourceUrl": "https://sketchfab.com/3d-models/apple-iphone-15-pro-max-black-df17520841214c1792fb8a44c6783ee7",
-          "license": "CC BY 4.0",
-          "licenseUrl": "https://creativecommons.org/licenses/by/4.0/"
-        }
-      },
-      {
-        "title": "iPhone 18 Pro — огляд корпусу у виробника",
-        "url": "https://www.apple.com/iphone-18-pro/",
-        "variant": "Офіційний AR-макет Apple: US / eSIM.",
-        "note": "На сторінці Apple оберіть View in your space. Перегляд залежить від пристрою та браузера; розташування SIM-лотка іншої регіональної версії перевіряйте окремо."
-      },
-      {
-        "title": "iPhone Duo — огляд складаного корпусу у виробника",
-        "url": "https://www.apple.com/iphone-duo/",
-        "variant": "Офіційний AR-макет Apple: US / eSIM.",
-        "note": "На сторінці Apple оберіть View in your space. Це зовнішній перегляд виробника; можливості відображення залежать від пристрою та браузера."
-      }
-    ],
     "comparisons": [
       {
         "id": "16e-and-17e",

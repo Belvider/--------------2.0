@@ -17,7 +17,7 @@ function guide(overrides = {}) {
     video: { title: 'Перенесення даних', url: 'https://www.youtube.com/watch?v=8UrN8XBP9PE', author: 'Apple Support',
       summary: ['Зробіть резервну копію.', 'Увімкніть Bluetooth на попередньому пристрої.'], exercise: 'Поясніть підготовку покупцю.' },
     practice: [{ id: 'transfer', title: 'Допомога після покупки', situation: 'Покупець змінює телефон.', prompt: 'Що уточнити перед початком?', explanation: 'Власник сам вводить пароль облікового запису.', sourceIds: ['apple-guide'] }],
-    models3d: [{ title: 'Огляд корпусу', url: 'https://www.apple.com/iphone-18-pro/', variant: 'US/eSIM', note: 'Зовнішній перегляд у виробника.' }], ...overrides };
+    ...overrides };
 }
 function components() {
   function load(filename) {
@@ -39,6 +39,12 @@ test('legacy blocks remain usable and guide metadata does not change their readi
   const enriched = { ...block, learningGuide: guide() };
   assert.deepEqual(getModuleLearningGuide([enriched], 7), guide());
   assert.deepEqual(prepareSearchableHtml(enriched.html, 'module-7-topic-1'), prepareSearchableHtml(block.html, 'module-7-topic-1'));
+});
+
+test('retired viewer metadata is omitted without losing the remaining lesson or changing the stored object', () => {
+  const source = guide({ models3d: [{ title: 'Огляд корпусу', viewer: { provider: 'local' } }] });
+  assert.deepEqual(parseLearningGuide(source, 7), guide());
+  assert.equal(source.models3d.length, 1);
 });
 
 test('metadata rejects invalid dates, unsafe sources, duplicate identities and cross-module links', () => {
@@ -72,12 +78,26 @@ test('resources keep a readable summary and official fallback without eager thir
   const { LearningGuideOverview, LearningGuideResources } = components();
   const overview = renderToStaticMarkup(React.createElement(LearningGuideOverview, { guide: guide(), moduleId: 7 }));
   const resources = renderToStaticMarkup(React.createElement(LearningGuideResources, { guide: guide(), moduleId: 7 }));
-  assert.match(overview, /Вивчаю вперше/); assert.match(overview, /Швидкий довідник/);
+  assert.match(overview, /module-7-guide-overview-objective-1/);
+  assert.doesNotMatch(overview, /<button|<details|Вивчаю вперше/);
+  assert.match(resources, /<article id="module-7-guide-practice-transfer"/);
   assert.match(resources, /module-7-guide-video-note-2/);
   assert.match(resources, /module-7-guide-practice-transfer-explanation/);
   assert.match(resources, /Bluetooth/); assert.match(resources, /Відкрити оригінал відео/);
   assert.doesNotMatch(resources, /<iframe|<video|<model-viewer|data-material-permalink/);
   assert.match(resources, /rel="noopener noreferrer"/);
+});
+
+test('guide overview preserves the complete prerequisites and both sets of topic links', () => {
+  const { LearningGuideOverview } = components();
+  const metadata = guide({
+    prerequisites: 'Спеціальна підготовка не потрібна. Якщо ви тільки починаєте, рухайтеся за навчальним маршрутом.',
+    reference: [{ title: 'Сумісність', anchor: 'module-7-topic-2' }]
+  });
+  const html = renderToStaticMarkup(React.createElement(LearningGuideOverview, { guide: metadata, moduleId: 7 }));
+  assert.ok(html.includes(metadata.prerequisites));
+  assert.match(html, /Навчальний маршрут[\s\S]*?href="#module-7-topic-1"[\s\S]*?Основи/);
+  assert.match(html, /Швидкий довідник[\s\S]*?href="#module-7-topic-2"[\s\S]*?Сумісність/);
 });
 
 test('a video title does not turn unrelated summary notes into duplicate search hits', () => {

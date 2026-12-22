@@ -43,7 +43,7 @@ export function AdminImageField({
           {value ? (
             <div className={clsx("overflow-hidden rounded-[20px] border border-white/10 bg-[rgba(8,10,18,0.22)]", previewClassName)}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={value} alt="Попередній перегляд" className="h-44 w-full object-cover" />
+              <img src={value} alt="Попередній перегляд" className="h-52 w-full object-contain p-3" />
             </div>
           ) : null}
         </div>

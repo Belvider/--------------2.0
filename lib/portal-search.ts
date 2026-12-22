@@ -1,5 +1,6 @@
 import { getFactAnchor, getModuleBlockAnchor, getPortalCardAnchor, getPortalCardItemAnchor, getProductAnchor, getProductDetailAnchor, prepareSearchableHtml, stripSearchableHtml } from "@/lib/content-anchors";
-import { parseModuleContentBlocks } from "@/lib/module-content";
+import { getReadingBlocks } from "@/lib/module-content";
+import { getLessonCaption } from "@/lib/lesson-captions";
 import { portalPageMeta, type PortalPageContent } from "@/lib/portal-pages";
 import type { SearchResponse, SearchResult } from "@/lib/search-types";
 import { normalizeSearchQuery, normalizeSearchText, tokenizeSearchQuery } from "@/lib/search-query";
@@ -69,7 +70,7 @@ export function buildPortalSearchIndex({ modules, brands = [], categories = [], 
     const moduleHref = `/module/${learningModule.id}`;
     const path = `${learningModule.category.brand.name} · ${learningModule.category.name} · ${learningModule.title}`;
     add({ type: "module", id: learningModule.id, title: learningModule.title, subtitle: `${learningModule.category.brand.name} · ${learningModule.category.name}`, meta: `${learningModule.durationMin} хв`, href: moduleHref }, learningModule.title, learningModule.description, path);
-    parseModuleContentBlocks(learningModule.contentBlocks).forEach((block, blockIndex) => {
+    getReadingBlocks(learningModule.contentBlocks).forEach((block, blockIndex) => {
       const anchor = getModuleBlockAnchor(learningModule.id, blockIndex);
       const href = (fragment: string) => `${moduleHref}#${encodeURIComponent(fragment)}`;
       const context = `${path} ${block.title}`;
@@ -88,7 +89,7 @@ export function buildPortalSearchIndex({ modules, brands = [], categories = [], 
         section(anchor, block.title, "", "Ключові факти");
         strings(block.items).forEach((item, itemIndex) => section(getFactAnchor(anchor, itemIndex), block.title, item, "Ключовий факт", ""));
       } else if (block.type === "image") {
-        section(anchor, block.title, text(block.caption), "Ілюстрація");
+        section(anchor, block.title, getLessonCaption(block.caption), "Ілюстрація");
       } else if (block.type === "video" || block.type === "pdf") {
         section(anchor, block.title, "", block.type === "video" ? "Відео" : "Документ");
       } else if (block.type === "productCatalog") {
@@ -112,7 +113,7 @@ export function buildPortalSearchIndex({ modules, brands = [], categories = [], 
         });
       }
     });
-    const guide = getModuleLearningGuide(parseModuleContentBlocks(learningModule.contentBlocks), learningModule.id);
+    const guide = getModuleLearningGuide(getReadingBlocks(learningModule.contentBlocks), learningModule.id);
     if (guide) {
       const guideEntry = (anchor: string, title: string, ownText: string, meta: string, container?: string, localContext?: string, ownTitle = title, modelScope: ModelScope = {}) => {
         add({ type: "section", id: anchor, title, subtitle: path, meta, href: `${moduleHref}#${anchor}` }, ownTitle, ownText, `${path} ${localContext ?? ""}`, container, { localContext, ...modelScope });
@@ -152,7 +153,6 @@ export function buildPortalSearchIndex({ modules, brands = [], categories = [], 
         });
         guideEntry(`${comparisonAnchor}-takeaway`, comparison.title, comparison.takeaway, "Пояснення вибору", undefined, comparisonContext, "");
       }
-      if (guide.models3d?.length) guideEntry(getLearningGuideAnchor(learningModule.id, "models"), "3D-огляд пристроїв", guide.models3d.map(item => `${item.title} ${item.variant} ${item.note}`).join(" "), "3D-демонстрація");
     }
   }
   for (const page of portalPages) {

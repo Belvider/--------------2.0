@@ -14,7 +14,7 @@ type UserRow = {
   store: string | null;
   isActive: boolean;
   createdAt: string | Date;
-  _count: { progresses: number; attempts: number };
+  _count: { progresses: number; attempts?: number };
 };
 
 type AdminAssignmentsTabProps = {

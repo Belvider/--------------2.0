@@ -8,6 +8,32 @@ const iphoneFrames = [
 ];
 
 const packshotFrames: Record<string, ProductImageFrame> = {
+  // The product takes up less than 70% of these canvases. Keep a small
+  // margin around the visible pixels, including off-centre subjects.
+  "/materials/imac/imac-pro-27-intel-2017.png": { naturalWidth: 1080, naturalHeight: 1080, x: 120, y: 189, width: 838, height: 708 },
+  "/materials/imac/mac-studio-m2-2023.png": { naturalWidth: 700, naturalHeight: 700, x: 89, y: 75, width: 520, height: 522 },
+  "/materials/apple-watch/Color/7/Midnight-Photoroom.png": { naturalWidth: 710, naturalHeight: 600, x: 148, y: 62, width: 413, height: 476 },
+  "/materials/apple-watch/Color/7/Red-Photoroom.png": { naturalWidth: 710, naturalHeight: 600, x: 150, y: 62, width: 411, height: 475 },
+  "/materials/airpods/2airpods.png": { naturalWidth: 1000, naturalHeight: 1340, x: 108, y: 172, width: 784, height: 1000 },
+  "/materials/apple-peripherals/homepod-2018.png": { naturalWidth: 456, naturalHeight: 540, x: 86, y: 99, width: 284, height: 352 },
+  "/materials/dyson-vacuums/360-vis-nav.png": { naturalWidth: 408, naturalHeight: 612, x: 34, y: 136, width: 340, height: 340 },
+  "/materials/marshall-bluetooth-speakers/woburn-iii.png": { naturalWidth: 1080, naturalHeight: 1080, x: 128, y: 214, width: 824, height: 682 },
+  "/materials/marshall-bluetooth-speakers/kilburn-ii.png": { naturalWidth: 522, naturalHeight: 433, x: 59, y: 11, width: 396, height: 362 },
+  "/materials/marshall-bluetooth-speakers/stockwell-ii.png": { naturalWidth: 540, naturalHeight: 453, x: 127, y: 16, width: 288, height: 376 },
+  "/materials/marshall-bluetooth-speakers/willen.png": { naturalWidth: 637, naturalHeight: 425, x: 200, y: 114, width: 240, height: 260 },
+  "/materials/jbl-bluetooth-speakers/clip-4.png": { naturalWidth: 404, naturalHeight: 361, x: 108, y: 58, width: 186, height: 273 },
+  "/materials/jbl-bluetooth-speakers/clip-4-eco.png": { naturalWidth: 1280, naturalHeight: 674, x: 152, y: 34, width: 968, height: 604 },
+  "/materials/playstation-gaming-consoles/playstation-5-pro.png": { naturalWidth: 1080, naturalHeight: 1080, x: 246, y: 160, width: 616, height: 726 },
+  "/materials/playstation-gaming-consoles/xbox-series-s.png": { naturalWidth: 857, naturalHeight: 676, x: 215, y: 0, width: 431, height: 630 },
+  "/materials/cameras-digital-cameras/instax-mini-40.png": { naturalWidth: 1400, naturalHeight: 1400, x: 242, y: 182, width: 916, height: 1036 },
+  "/materials/cameras-go-pro/gopro-hero-12-black.png": { naturalWidth: 3000, naturalHeight: 1688, x: 445, y: 193, width: 2106, height: 1248 },
+  "/materials/cameras-go-pro/gopro-hero-11-black.png": { naturalWidth: 3000, naturalHeight: 1688, x: 977, y: 146, width: 1091, height: 1215 },
+  "/materials/cameras-go-pro/gopro-hero-11-mini.png": { naturalWidth: 720, naturalHeight: 560, x: 175, y: 89, width: 375, height: 375 },
+  "/materials/cameras-go-pro/gopro-hero-10-black.png": { naturalWidth: 3000, naturalHeight: 1688, x: 471, y: 180, width: 2126, height: 1145 },
+  "/materials/harman-home-audio/onyx-studio-7.png": { naturalWidth: 1280, naturalHeight: 1280, x: 338, y: 308, width: 611, height: 698 },
+  "/materials/harman-home-audio/citation-one-mkiii.png": { naturalWidth: 1200, naturalHeight: 1200, x: 381, y: 308, width: 434, height: 585 },
+  "/materials/harman-home-audio/citation-100.png": { naturalWidth: 556, naturalHeight: 556, x: 170, y: 102, width: 218, height: 358 },
+  "/materials/harman-home-audio/citation-200.png": { naturalWidth: 630, naturalHeight: 630, x: 175, y: 90, width: 284, height: 461 },
   "/materials/apple-peripherals/2026/airtag-2.webp": {
     "naturalWidth": 450,
     "naturalHeight": 450,

@@ -36,40 +36,23 @@ export function PortalArticlePage({
   return (
     <PortalShell user={user}>
 
-      {/* ── Hero ── */}
-      <section id="top" className="card px-4 py-5 sm:px-6 sm:py-7 xl:px-8 xl:py-8">
-        <Link
-          href={backHref}
-          className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1.5 text-sm text-slate-600 transition hover:text-white"
-        >
-          <ArrowLeft className="size-4" aria-hidden="true" />
-          {backLabel}
-        </Link>
-
-        <div className="mt-5 grid gap-5 xl:grid-cols-[minmax(0,1fr)_300px] xl:items-end">
-          <div>
-            <span className="portal-chip">{page.label}</span>
-            <h1 className="portal-page-title mt-4">{page.title}</h1>
-            <p className="portal-subtitle mt-4 max-w-3xl">{page.subtitle}</p>
-
-            <div className="mt-5 flex flex-wrap gap-3">
-              <div className="inline-flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm">
-                <Layers3 className="size-4 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                <span className="font-semibold text-white">{page.sections.length}</span>
-                <span className="text-slate-500">розділів</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="rounded-[16px] border border-white/10 bg-white/[0.025] p-4 sm:p-5">
-            <p className="text-[0.68rem] font-semibold uppercase tracking-[0.2em] text-slate-500">{page.sideLabel}</p>
-            <p className="mt-3 text-sm leading-7 text-slate-600">{page.sideText}</p>
-          </div>
+      <section id="top" className="card reader-intro">
+        <div>
+          <Link href={backHref} className="focus-ring portal-back">
+            <ArrowLeft size={16} aria-hidden="true" /> {backLabel}
+          </Link>
+          <h1 className="portal-page-title">{page.title}</h1>
+          <p className="portal-subtitle">{page.subtitle}</p>
+          <div className="collection-facts"><span><Layers3 size={15} aria-hidden="true" />{page.label} · Розділів {page.sections.length}</span></div>
+        </div>
+        <div className="reader-note">
+          <p className="portal-chip">{page.sideLabel}</p>
+          <p>{page.sideText}</p>
         </div>
       </section>
 
       {/* ── Контент: структура як ModuleViewer ── */}
-      <div className="grid gap-3 sm:gap-4 2xl:grid-cols-[minmax(0,1fr)_220px] 2xl:items-start">
+      <div className="grid gap-3 sm:gap-4 lg:grid-cols-[minmax(0,1fr)_270px] lg:items-start">
 
         {/* Головний контент — один card з усіма секціями (як у ModuleViewer) */}
         <div className="card min-w-0 space-y-0 p-4 sm:p-6">
@@ -82,8 +65,8 @@ export function PortalArticlePage({
               {/* Заголовок секції — ідентично ModuleViewer block title */}
               <div className="flex flex-wrap items-start justify-between gap-4">
                 <h2
-                  className="font-[var(--font-heading)] text-[1.9rem] font-semibold tracking-[-0.03em] text-[color:var(--brand-strong)] sm:text-3xl"
-                  style={{ lineHeight: "1.02" }}
+                  className="font-[var(--font-heading)] text-2xl font-bold tracking-[-0.04em] text-white sm:text-3xl"
+                  style={{ lineHeight: "1.16" }}
                 >
                   {section.title}
                 </h2>
@@ -103,7 +86,7 @@ export function PortalArticlePage({
         </div>
 
         {/* Sticky sidebar — як у ModuleViewer */}
-        <aside className="card h-fit p-3.5 sm:p-4 2xl:sticky 2xl:top-4">
+        <aside className="card h-fit p-3.5 sm:p-4 lg:sticky lg:top-4 lg:max-h-[88vh] lg:overflow-y-auto">
           <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Розділи</p>
 
           <div className="mt-3 grid gap-1.5">
@@ -118,7 +101,7 @@ export function PortalArticlePage({
                     <Circle className="size-4 text-slate-500" aria-hidden="true" />
                   </span>
                   <span className="min-w-0">
-                    <span className="block truncate text-sm font-medium">{section.title}</span>
+                    <span className="block text-sm font-medium">{section.title}</span>
                     <span className="mt-0.5 block text-xs text-slate-500">Розділ {index + 1}</span>
                   </span>
                 </span>

@@ -1,34 +1,58 @@
 "use client";
 
 import Image from "next/image";
-import { ArrowLeft, ArrowRight, CheckCircle2, ChevronRight } from "lucide-react";
-import { memo, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, Columns2, List, Expand } from "lucide-react";
+import { Fragment, memo, useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import type { ModuleCatalogProduct, ModuleContentBlock } from "@/lib/module-content";
 import { getVideoSource } from "@/lib/video-source";
 import { getRequestError, requestJson } from "@/lib/http-client";
-import { getProductImageFrame } from "@/lib/product-image-frames";
+import { learningUpdated } from "@/lib/learning-updates";
+import { initialPair, parseOverviewItem, selectFirstModel, type LessonModel } from "@/lib/lesson-comparison";
+import { LessonGallery } from "./LessonGallery";
+import { chapterIllustrations } from "@/lib/lesson-illustrations";
+import { lessonPhotoNote, type PhotoNote } from "@/lib/lesson-photo-notes";
+import { LessonComparison } from "./LessonComparison";
+import { CatalogPhoto } from "./CatalogPhoto";
+import { getLessonCaption } from "@/lib/lesson-captions";
+import { revealDetails } from "@/components/module/LessonDetails";
+import { PhotoDialog, type Photo } from "./PhotoDialog";
+import { SaveButton } from "@/components/home/SavedMaterials";
 import { MaterialPermalink as MaterialLink } from "@/components/MaterialPermalink";
-import { LearningGuideOverview, LearningGuideResources, LearningSourceReferences } from "@/components/module/ModuleLearningGuide";
+import { LearningGuideOverview, LearningGuideResources, LearningGuideLinks, LearningSourceReferences } from "@/components/module/ModuleLearningGuide";
 import { getModuleLearningGuide, type LearningGuide } from "@/lib/learning-guide";
-import { findModuleBlockIndexForAnchor, getFactAnchor, getModuleBlockAnchor, getProductAnchor, getProductDetailAnchor, prepareSearchableHtml } from "@/lib/content-anchors";
+import { getFactAnchor, getModuleBlockAnchor, getProductAnchor, getProductDetailAnchor, prepareSearchableHtml } from "@/lib/content-anchors";
+import { observeLesson, restoreTopics } from "@/lib/lesson-reading";
+import { CatalogSearch } from "./CatalogSearch";
 import styles from "./ModuleViewer.module.css";
 
 type ModuleViewerProps = {
+  withPhotoNotes?: boolean;
   moduleId: number;
   blocks: ModuleContentBlock[];
   initialProgressPct: number;
+  readerId?: string;
+  version?: string;
+  serverSeen?: number[];
+  resumeTarget?: string;
   hasQuiz: boolean;
+  nextLesson?: {
+    id: number;
+    title: string;
+    minutes: number;
+    progress: number;
+    artwork: React.ReactNode;
+  } | null;
+  hero?: {
+    initialStatus: string;
+    completed: boolean;
+    details: React.ReactNode;
+    artwork: React.ReactNode;
+    catalog?: { models: LessonModel[]; catalogId: number };
+    result: React.ReactNode;
+  };
 };
-
-type ModuleViewerPage = {
-  title: string;
-  blocks: ModuleContentBlock[];
-  blockIndexes: number[];
-};
-
-const ALL_FILTER_KEY = "all";
-const SIMPLE_BLOCKS_PER_PAGE = 3;
 
 const colorToneMap: Record<string, string> = {
   black: "#202124",
@@ -79,160 +103,6 @@ const colorToneMap: Record<string, string> = {
   "cloud white": "#f4f6f8"
 };
 
-function parseOverviewItem(item: string) {
-  const separatorIndex = item.indexOf(":");
-
-  if (separatorIndex === -1) {
-    return {
-      label: "Характеристика",
-      value: item
-    };
-  }
-
-  return {
-    label: item.slice(0, separatorIndex).trim(),
-    value: item.slice(separatorIndex + 1).trim()
-  };
-}
-
-function stripHtml(html: string) {
-  return html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-}
-
-function isHeavyModuleBlock(block: ModuleContentBlock) {
-  if (block.type === "productCatalog" || block.type === "video" || block.type === "pdf") {
-    return true;
-  }
-
-  if (block.type === "text") {
-    const plainText = stripHtml(block.html);
-    return block.html.includes("<table") || plainText.length > 2200;
-  }
-
-  if (block.type === "facts") {
-    return (block.items?.length ?? 0) > 8;
-  }
-
-  return false;
-}
-
-function buildModulePages(blocks: ModuleContentBlock[]): ModuleViewerPage[] {
-  const pages: ModuleViewerPage[] = [];
-  let buffer: ModuleContentBlock[] = [];
-  let bufferIndexes: number[] = [];
-
-  function flushBuffer() {
-    if (buffer.length === 0) {
-      return;
-    }
-
-    pages.push({
-      title: buffer[0]?.title ?? "Розділ модуля",
-      blocks: [...buffer],
-      blockIndexes: [...bufferIndexes]
-    });
-
-    buffer = [];
-    bufferIndexes = [];
-  }
-
-  blocks.forEach((block, index) => {
-    if (isHeavyModuleBlock(block)) {
-      flushBuffer();
-      pages.push({
-        title: block.title,
-        blocks: [block],
-        blockIndexes: [index]
-      });
-      return;
-    }
-
-    buffer.push(block);
-    bufferIndexes.push(index);
-
-    if (buffer.length >= SIMPLE_BLOCKS_PER_PAGE) {
-      flushBuffer();
-    }
-  });
-
-  flushBuffer();
-
-  return pages;
-}
-
-function getProductYear(product: ModuleCatalogProduct) {
-  return Number(product.title.match(/\((\d{4})\)/)?.[1] ?? 0);
-}
-
-function getProductFamily(product: ModuleCatalogProduct) {
-  if (product.family) {
-    return product.family;
-  }
-
-  const title = product.title.toLowerCase();
-
-  if (title.includes("ultra")) {
-    return "Ultra";
-  }
-
-  if (title.includes("pro max")) {
-    return "Pro Max";
-  }
-
-  if (title.includes("pro")) {
-    return "Pro";
-  }
-
-  if (title.includes("plus")) {
-    return "Plus";
-  }
-
-  if (title.includes("mini")) {
-    return "Mini";
-  }
-
-  if (title.includes("se") || title.includes("16e")) {
-    return "SE / e";
-  }
-
-  return "Стандартна лінійка";
-}
-
-function getCatalogFilters(products: ModuleCatalogProduct[]) {
-  const families = Array.from(
-    new Set(
-      products
-        .map(getProductFamily)
-        .map((family) => family.trim())
-        .filter(Boolean)
-    )
-  );
-
-  if (families.length <= 1) {
-    return [{ key: ALL_FILTER_KEY, label: "Усі моделі" }];
-  }
-
-  return [
-    { key: ALL_FILTER_KEY, label: "Усі моделі" },
-    ...families.map((family) => ({
-      key: `family:${family}`,
-      label: family
-    }))
-  ];
-}
-
-function matchesCatalogFilter(product: ModuleCatalogProduct, filter: string) {
-  if (filter === ALL_FILTER_KEY) {
-    return true;
-  }
-
-  if (filter.startsWith("family:")) {
-    return getProductFamily(product) === filter.replace("family:", "");
-  }
-
-  return true;
-}
-
 function getColorTone(label: string) {
   const normalized = label.toLowerCase();
 
@@ -245,36 +115,54 @@ function getColorTone(label: string) {
   return "#cbd5e1";
 }
 
-function ProductCatalogCard({ product, anchor, requestedAnchor, navigationRequest, guide }: { product: ModuleCatalogProduct; anchor: string; requestedAnchor: string; navigationRequest: number; guide?: LearningGuide | null }) {
+function ProductCatalogCard({ product, anchor, requestedAnchor, navigationRequest, canCompare, guide }: {
+  product: ModuleCatalogProduct; anchor: string; requestedAnchor: string; navigationRequest: number; canCompare: boolean;
+  guide?: LearningGuide | null;
+}) {
   const defaultColorIndex = Math.max(product.colors.findIndex((color) => color.default), 0);
   const [activeColorIndex, setActiveColorIndex] = useState(defaultColorIndex);
   const activeColor = product.colors[activeColorIndex] ?? product.colors[0];
-  const imageFrame = getProductImageFrame(activeColor?.imageUrl);
   const overview = product.overview.map(parseOverviewItem);
-  const visibleHighlights = product.highlights.slice(0, 6);
-  const extraHighlights = product.highlights.slice(6);
-  const year = product.title.match(/\((\d{4})\)/)?.[1];
-  const family = getProductFamily(product);
+  // Some imported cards repeat the same line in both lists. Keep the original
+  // deep link on the specification even when the repeated text is omitted.
+  const shared = new Map<number, number>();
+  const highlights = product.highlights.map((item, index) => ({ item, index })).filter(({ item, index }) => {
+    const match = product.overview.findIndex(line => line.trim() === item.trim());
+    if (match < 0 || shared.has(match)) return true;
+    shared.set(match, index);
+    return false;
+  });
+  function specs() {
+    if (!overview.length) return null;
+    return <dl className={styles.keySpecs}>
+      {overview.map((item, index) => {
+        const spec = getProductDetailAnchor(anchor, "spec", index);
+        const duplicate = shared.has(index) ? getProductDetailAnchor(anchor, "highlight", shared.get(index)) : undefined;
+        return <div key={spec} id={spec} data-material-anchor={spec} className={styles.specification}
+          data-short={!!item.label && item.value.length <= 24 || undefined}>
+          <dt className={item.label ? undefined : "sr-only"}>{item.label || "Характеристика"}</dt>
+          <dd className={item.label ? undefined : "col-span-full"} id={duplicate} data-material-anchor={duplicate}>
+            {item.value}<SaveButton compact anchor={spec} title={product.title + " · " + product.overview[index]} />
+            <MaterialLink anchor={spec} title={product.overview[index]} compact className={styles.inlinePermalink} />
+          </dd>
+        </div>;
+      })}
+    </dl>;
+  }
+  function points() {
+    return <ul className={styles.highlights}>{highlights.map(({ item, index }) => {
+      const id = getProductDetailAnchor(anchor, "highlight", index);
+      return <li key={id} id={id} data-material-anchor={id}>
+        {item}<SaveButton compact anchor={id} title={product.title + " · " + item} /><MaterialLink anchor={id} title={item} compact className={styles.inlinePermalink} />
+      </li>;
+    })}</ul>;
+  }
   useEffect(() => {
     const colorIndex = product.colors.findIndex((_, index) => getProductDetailAnchor(anchor, "color", index) === requestedAnchor);
     if (colorIndex >= 0) setActiveColorIndex(colorIndex);
   }, [anchor, product.colors, requestedAnchor, navigationRequest]);
-  const productImage = activeColor ? (
-    <Image
-      src={activeColor.imageUrl}
-      alt={`${product.title}, ${activeColor.caption}`}
-      width={imageFrame?.naturalWidth ?? 560}
-      height={imageFrame?.naturalHeight ?? 560}
-      unoptimized
-      className={imageFrame ? styles.framedProductImage : "mx-auto h-[200px] w-full max-w-[240px] object-contain drop-shadow-[0_20px_36px_rgba(0,0,0,0.35)] sm:h-[240px]"}
-      style={imageFrame ? {
-        width: `${imageFrame.naturalWidth / imageFrame.width * 100}%`,
-        height: `${imageFrame.naturalHeight / imageFrame.height * 100}%`,
-        left: `${-imageFrame.x / imageFrame.width * 100}%`,
-        top: `${-imageFrame.y / imageFrame.height * 100}%`
-      } : undefined}
-    />
-  ) : null;
+  const photoLabel = activeColor && activeColor.caption && activeColor.caption !== product.title
+    ? `${product.title}, ${activeColor.caption}` : product.title;
 
   return (
     <article
@@ -284,47 +172,18 @@ function ProductCatalogCard({ product, anchor, requestedAnchor, navigationReques
       className={styles.productCard}
     >
       <span id={product.slug} data-product-legacy-anchor aria-hidden="true" />
-      {/* ── Шапка: назва + badges ── */}
-      <div className="border-b border-white/[0.07] px-4 py-4 sm:px-6 sm:py-5">
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
-            {family}
-          </span>
-          {year && (
-            <span className="rounded-full border border-white/[0.08] bg-white/[0.03] px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
-              {year}
-            </span>
-          )}
-        </div>
-        <h3 className="mt-3 font-[var(--font-heading)] text-2xl font-semibold leading-tight tracking-[-0.03em] text-white sm:text-[1.75rem]">
-          {product.title}
-        </h3>
-        {product.summary ? <p id={getProductDetailAnchor(anchor, "summary")} data-material-anchor={getProductDetailAnchor(anchor, "summary")} className={styles.productSummary}>{product.summary}<MaterialLink anchor={getProductDetailAnchor(anchor, "summary")} title={`${product.title}: ${product.summary}`} compact className={styles.inlinePermalink} /></p> : null}
-      </div>
-
-      {/* ── Основний контент: ліво = фото, право = деталі ── */}
       <div className={activeColor ? styles.productLayout : undefined}>
-
-        {/* ── Ліво: зображення ── */}
-        {activeColor ? <div className={styles.productVisual}>
-          <figure className={imageFrame ? styles.productImageFigure : undefined}>
-            {imageFrame ? (
-              <div
-                className={styles.productImageViewport}
-                style={{
-                  aspectRatio: `${imageFrame.width} / ${imageFrame.height}`,
-                  width: `min(100%, calc(var(--product-image-height) * ${imageFrame.width / imageFrame.height}))`
-                }}
-              >
-                {productImage}
-              </div>
-            ) : productImage}
-          </figure>
+        {activeColor ? <div className={styles.productVisual} data-product-visual="">
+          <button data-photo-preview type="button" aria-haspopup="dialog" aria-label={`Роздивитися фото — ${photoLabel}`}
+            className={`focus-ring ${styles.productImageFigure}`}>
+            <CatalogPhoto key={activeColor.imageUrl} src={activeColor.imageUrl} alt={photoLabel} />
+            <span className={styles.expandIcon}><Expand size={16} aria-hidden="true" /></span>
+          </button>
 
           {/* Show a selector only when there is another photo to choose. */}
           {product.colors.length > 0 && (
             <div className="mt-3 sm:mt-5">
-              {product.colors.length > 1 && <div className="flex flex-wrap justify-center gap-1">
+              {product.colors.length > 1 && <div className="flex flex-wrap justify-center gap-1.5">
                 {product.colors.map((color, index) => {
                   const active = index === activeColorIndex;
                   const tone = getColorTone(color.label);
@@ -339,14 +198,14 @@ function ProductCatalogCard({ product, anchor, requestedAnchor, navigationReques
                       aria-label={`${product.title}: ${color.label}`}
                       aria-pressed={active}
                       className={product.variantType === "model"
-                        ? `focus-ring min-h-8 rounded-full border px-3 py-1 text-xs font-medium transition ${active
+                        ? `focus-ring min-h-10 rounded-full border px-3.5 py-1 text-sm font-medium transition ${active
                           ? "border-[color:var(--brand-strong)] bg-[rgba(40,178,158,0.12)] text-[color:var(--brand-strong)]"
                           : "border-white/15 text-slate-300 hover:border-white/30"}`
-                        : "focus-ring group flex size-7 items-center justify-center rounded-full"}
+                        : "focus-ring group flex size-9 items-center justify-center rounded-full"}
                     >
                       {product.variantType === "model" ? color.label : <span
                         aria-hidden="true"
-                        className={`size-5 rounded-full transition-all duration-150 ${active
+                        className={`size-[1.375rem] rounded-full transition-all duration-150 ${active
                           ? "ring-2 ring-[color:var(--brand-strong)] ring-offset-2 ring-offset-[rgba(15,11,23,0.9)]"
                           : "opacity-60 group-hover:opacity-90"}`}
                         style={{ backgroundColor: tone, border: "1.5px solid rgba(255,255,255,0.15)" }}
@@ -356,218 +215,40 @@ function ProductCatalogCard({ product, anchor, requestedAnchor, navigationReques
                 })}
               </div>}
               {activeColor && (
-                <p id={product.colors.length === 1 ? getProductDetailAnchor(anchor, "color", 0) : undefined} data-material-anchor={product.colors.length === 1 ? getProductDetailAnchor(anchor, "color", 0) : undefined} className={`${product.colors.length > 1 ? "mt-2 " : ""}text-center text-xs font-medium text-slate-400`}>
+                <p id={product.colors.length === 1 ? getProductDetailAnchor(anchor, "color", 0) : undefined} data-material-anchor={product.colors.length === 1 ? getProductDetailAnchor(anchor, "color", 0) : undefined} className={`${product.colors.length > 1 ? "mt-2 " : ""}text-center text-sm font-medium text-slate-400`}>
                   {activeColor.caption || activeColor.label}
                   <MaterialLink anchor={getProductDetailAnchor(anchor, "color", activeColorIndex)} title={`${product.title}: ${activeColor.caption || activeColor.label}`} compact className={styles.inlinePermalink} />
                 </p>
               )}
             </div>
           )}
+          {canCompare && activeColor.imageUrl && (
+            <a className={`focus-ring ${styles.compareProduct}`} data-lesson-extra=""
+              href="#compare-models" data-compare-product={anchor} aria-label={`Порівняти — ${product.title}`}>
+              <Columns2 size={16} aria-hidden="true" /> Порівняти
+            </a>
+          )}
         </div> : null}
 
-        {/* ── Право: характеристики + аргументи ── */}
-        <div className="space-y-0 divide-y divide-white/[0.06]">
-
-          {/* Технічні характеристики */}
-          {overview.length > 0 && (
-            <div className="px-4 py-4 sm:px-5">
-              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">Характеристики</p>
-              <dl className="space-y-2">
-                {overview.map((item, index) => (
-                  <div key={`${product.slug}-${item.label}-${item.value}`} id={getProductDetailAnchor(anchor, "spec", index)} data-material-anchor={getProductDetailAnchor(anchor, "spec", index)} className={styles.specification}>
-                    <dt>
-                      {item.label}
-                    </dt>
-                    <dd>{item.value}<MaterialLink anchor={getProductDetailAnchor(anchor, "spec", index)} title={`${product.title}: ${item.label} — ${item.value}`} compact className={styles.inlinePermalink} /></dd>
-                  </div>
-                ))}
-              </dl>
+        <div className={styles.productInfo}>
+          {product.family && product.family.trim() !== product.title.trim() && (
+            <p className={styles.productFamily}>{product.family}</p>
+          )}
+          <h3>{product.title} <SaveButton compact anchor={anchor} title={product.title} /></h3>
+          {product.summary && <p id={getProductDetailAnchor(anchor, "summary")} data-material-anchor={getProductDetailAnchor(anchor, "summary")} className={styles.productSummary}>
+            {product.summary}<MaterialLink anchor={getProductDetailAnchor(anchor, "summary")} title={product.title} compact className={styles.inlinePermalink} />
+          </p>}
+          {specs()}
+          {highlights.length > 0 && (
+            <div className={styles.productDetails}>
+              <h4>Особливості моделі</h4>
+              {points()}
             </div>
           )}
-
-          {/* Аргументи для консультації */}
-          {visibleHighlights.length > 0 && (
-            <div className="px-4 py-4 sm:px-5">
-              <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.22em] text-slate-400">
-                Що пояснити клієнту
-              </p>
-              <ul className="space-y-2">
-                {visibleHighlights.map((item, index) => (
-                  <li key={item} id={getProductDetailAnchor(anchor, "highlight", index)} data-material-anchor={getProductDetailAnchor(anchor, "highlight", index)} className="flex items-start gap-2.5 text-sm text-slate-300">
-                    <span className="mt-0.5 flex size-4 flex-none items-center justify-center rounded-full bg-[rgba(40,178,158,0.14)] text-[9px] font-bold text-[color:var(--brand-strong)]">
-                      {index + 1}
-                    </span>
-                    <span className="min-w-0 flex-1 leading-5">{item}</span>
-                    <MaterialLink anchor={getProductDetailAnchor(anchor, "highlight", index)} title={`${product.title}: ${item}`} compact className={styles.rowPermalink} />
-                  </li>
-                ))}
-              </ul>
-
-              {extraHighlights.length > 0 && (
-                <details className="group mt-3">
-                  <summary className="focus-ring cursor-pointer text-xs font-semibold text-slate-400 hover:text-slate-300 transition list-none">
-                    Інші особливості ({extraHighlights.length})
-                  </summary>
-                  <ul className="mt-2 space-y-1.5">
-                    {extraHighlights.map((item, index) => (
-                      <li key={item} id={getProductDetailAnchor(anchor, "highlight", index + 6)} data-material-anchor={getProductDetailAnchor(anchor, "highlight", index + 6)} className="flex items-start gap-2 text-sm text-slate-300">
-                        <span className="mt-1.5 size-1 flex-none rounded-full bg-[color:var(--brand-strong)] opacity-50" />
-                        <span className="min-w-0 flex-1 leading-5">{item}</span>
-                        <MaterialLink anchor={getProductDetailAnchor(anchor, "highlight", index + 6)} title={`${product.title}: ${item}`} compact className={styles.rowPermalink} />
-                      </li>
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </div>
-          )}
-
+          {guide && <LearningSourceReferences guide={guide} anchor={anchor} />}
         </div>
       </div>
-      {guide && <div className="px-5 pb-2"><LearningSourceReferences guide={guide} anchor={anchor} /></div>}
     </article>
-  );
-}
-
-function ProductCatalogBlockView({ block, anchor, requestedAnchor, navigationRequest, guide }: { block: Extract<ModuleContentBlock, { type: "productCatalog" }>; anchor: string; requestedAnchor: string; navigationRequest: number; guide?: LearningGuide | null }) {
-  const [query, setQuery] = useState("");
-  const catalogFilters = useMemo(() => getCatalogFilters(block.products), [block.products]);
-  const [activeFilter, setActiveFilter] = useState(ALL_FILTER_KEY);
-
-  const filteredProducts = useMemo(() => {
-    const normalizedQuery = query.trim().toLowerCase();
-
-    return block.products.filter((product) => {
-      if (!matchesCatalogFilter(product, activeFilter)) {
-        return false;
-      }
-
-      if (!normalizedQuery) {
-        return true;
-      }
-
-      const haystack = [
-        product.title,
-        ...product.overview,
-        ...product.highlights,
-        ...product.colors.map((color) => color.label)
-      ]
-        .join(" ")
-        .toLowerCase();
-
-      return haystack.includes(normalizedQuery);
-    });
-  }, [activeFilter, block.products, query]);
-
-  useEffect(() => {
-    if (!catalogFilters.some((filter) => filter.key === activeFilter)) {
-      setActiveFilter(ALL_FILTER_KEY);
-    }
-  }, [activeFilter, catalogFilters]);
-
-  useEffect(() => {
-    if (block.products.some((product, index) => requestedAnchor === product.slug || requestedAnchor === getProductAnchor(anchor, index) || requestedAnchor.startsWith(`${getProductAnchor(anchor, index)}-`))) {
-      setQuery("");
-      setActiveFilter(ALL_FILTER_KEY);
-    }
-  }, [anchor, block.products, requestedAnchor, navigationRequest]);
-
-  const years = block.products.map(getProductYear).filter((year) => year > 0);
-  const oldestYear = years.length > 0 ? Math.min(...years) : null;
-  const newestYear = years.length > 0 ? Math.max(...years) : null;
-  return (
-    <section className="space-y-5">
-      <header className={styles.catalogHeader}>
-        <div>
-          <p className={styles.eyebrow}>Модельний ряд</p>
-          <h2 className={styles.blockTitle}>{block.title}</h2>
-        </div>
-        <p className={styles.catalogMeta}>
-          Моделей: <strong>{block.products.length}</strong>
-          {oldestYear && newestYear ? <span> · {oldestYear === newestYear ? oldestYear : `${oldestYear}–${newestYear}`}</span> : null}
-        </p>
-      </header>
-
-      <div className={styles.catalogTools}>
-        <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_300px] xl:items-start">
-          <div className="min-w-0">
-            <p className="text-sm font-semibold text-slate-200">{catalogFilters.length > 1 ? "Оберіть лінійку" : "Пошук моделі"}</p>
-            {catalogFilters.length > 1 ? (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {catalogFilters.map((filter) => {
-                  const active = filter.key === activeFilter;
-
-                  return (
-                    <button
-                      key={filter.key}
-                      type="button"
-                      onClick={() => setActiveFilter(filter.key)}
-                      aria-pressed={active}
-                      className={`focus-ring rounded-full px-4 py-2 text-sm font-medium transition ${
-                        active
-                          ? "border border-[rgba(40,178,158,0.28)] bg-[rgba(40,178,158,0.16)] text-white shadow-[0_12px_24px_rgba(0,0,0,0.24)]"
-                          : "border border-white/10 bg-white/5 text-slate-300 hover:border-[rgba(40,178,158,0.2)] hover:bg-white/10"
-                      }`}
-                    >
-                      {filter.label}
-                    </button>
-                  );
-                })}
-              </div>
-            ) : null}
-          </div>
-
-          <label className="block min-w-0">
-            <span className="sr-only">Знайти модель, колір або характеристику</span>
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Модель, колір або характеристика"
-              className="focus-ring w-full rounded-2xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-white placeholder:text-slate-500"
-            />
-          </label>
-        </div>
-
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 text-sm text-slate-400">
-          <p role="status" aria-live="polite">
-            Показано <strong className="text-white">{filteredProducts.length}</strong> з{" "}
-            <strong className="text-white">{block.products.length}</strong> моделей
-          </p>
-          {query || activeFilter !== ALL_FILTER_KEY ? <button type="button" onClick={() => { setQuery(""); setActiveFilter(ALL_FILTER_KEY); }} className="focus-ring rounded px-2 py-1 text-sm text-[color:var(--brand-strong)] underline underline-offset-4">Скинути фільтри</button> : null}
-        </div>
-
-        <details className="mt-4 rounded-[20px] border border-white/10 bg-white/5 px-4 py-3.5 sm:rounded-[24px]">
-          <summary className="focus-ring cursor-pointer rounded text-sm font-semibold text-white">Перейти до моделі</summary>
-          <div className="mt-4 flex flex-wrap gap-2">
-            {filteredProducts.map((product) => (
-              <a
-                key={`${product.slug}-jump`}
-                href={`#${product.slug}`}
-                className="focus-ring rounded-full border border-white/10 bg-white/5 px-4 py-2 text-sm font-medium text-slate-300 transition hover:border-[rgba(40,178,158,0.2)] hover:bg-white/10"
-              >
-                {product.title}
-              </a>
-            ))}
-          </div>
-        </details>
-      </div>
-
-      <div className="space-y-5">
-        {filteredProducts.map((product) => (
-          <ProductCatalogCard key={product.slug} product={product} anchor={getProductAnchor(anchor, block.products.indexOf(product))} requestedAnchor={requestedAnchor} navigationRequest={navigationRequest} guide={guide} />
-        ))}
-
-        {filteredProducts.length === 0 && (
-          <div className="rounded-[28px] border border-dashed border-white/10 bg-[rgba(255,255,255,0.04)] px-6 py-10 text-center shadow-[0_10px_30px_rgba(0,0,0,0.18)]">
-            <p className="font-[var(--font-heading)] text-xl font-semibold tracking-[-0.03em] text-white">
-              Нічого не знайдено
-            </p>
-            <p className="mt-2 text-sm text-slate-300">Спробуйте змінити фільтр або скоротити пошуковий запит.</p>
-          </div>
-        )}
-      </div>
-    </section>
   );
 }
 
@@ -665,14 +346,61 @@ function PowerStationCalculatorCard() {
 // Progress and request state must not replace imported HTML after a deep link
 // focused a paragraph, heading or row inside it.
 const RichTextFragment = memo(function RichTextFragment({ html }: { html: string }) {
-  return <div className="rich-text" dangerouslySetInnerHTML={{ __html: html }} />;
+  const container = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    container.current?.querySelectorAll("img").forEach(image => {
+      if (image.closest("a, button")) return;
+      image.tabIndex = 0;
+      image.setAttribute("role", "button");
+      image.setAttribute("aria-haspopup", "dialog");
+      image.setAttribute("aria-label", image.alt ? `Роздивитися фото — ${image.alt}` : "Роздивитися фото");
+      image.dataset.photoPreview = "";
+    });
+  }, [html]);
+  return <div ref={container} className="rich-text" onKeyDown={event => {
+    if (event.target instanceof HTMLImageElement && event.target.hasAttribute("data-photo-preview") &&
+        (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      event.target.click();
+    }
+  }} dangerouslySetInnerHTML={{ __html: html }} />;
 });
 
-function renderBlock(block: ModuleContentBlock, anchor: string, requestedAnchor: string, navigationRequest: number, guide?: LearningGuide | null) {
+function PhotoExample({ note }: { note: PhotoNote }) {
+  const pair = note.photos.length === 2;
+  return (
+    <figure className={styles.photoExample} data-pair={pair || undefined} data-lesson-extra="">
+      <div className={styles.examplePhotos}>
+        {note.photos.map(({ image, label }) => (
+          <button key={image} type="button" className="focus-ring" data-photo-preview=""
+            aria-label={`Роздивитися фото — ${label}`} aria-haspopup="dialog">
+            <span className={styles.exampleFrame} data-square={image.endsWith(".png") || undefined}>
+              <Image src={image} alt={label} data-lesson-photo={image} fill
+                sizes={pair ? "(max-width: 680px) 40vw, 270px" : "(max-width: 680px) 88vw, 412px"} />
+              <span className={styles.expandIcon}><Expand size={16} aria-hidden="true" /></span>
+            </span>
+            {pair && <span>{label}</span>}
+          </button>
+        ))}
+      </div>
+      <figcaption>
+        {!pair && <strong>{note.photos[0].label}</strong>}
+        {note.tip}
+      </figcaption>
+    </figure>
+  );
+}
+
+const LessonBlock = memo(function LessonBlock({ block, anchor, requestedAnchor, navigationRequest, canCompare, examples, guide, note }: {
+  note?: PhotoNote;
+  block: ModuleContentBlock; anchor: string; requestedAnchor: string; navigationRequest: number; canCompare: boolean;
+  examples?: LessonModel[] | false;
+  guide?: LearningGuide | null;
+}) {
   if (block.type === "video" && block.url) {
     const video = getVideoSource(block.url, block.provider);
     return (
-      <div className="space-y-5">
+      <div>
         <h2 className={styles.blockTitle}>
           {block.title}
         </h2>
@@ -697,7 +425,7 @@ function renderBlock(block: ModuleContentBlock, anchor: string, requestedAnchor:
 
   if (block.type === "pdf" && block.url) {
     return (
-      <div className="space-y-4">
+      <div>
         <h2 className={styles.blockTitle}>
           {block.title}
         </h2>
@@ -718,15 +446,20 @@ function renderBlock(block: ModuleContentBlock, anchor: string, requestedAnchor:
   }
 
   if (block.type === "image" && block.url) {
+    const caption = getLessonCaption(block.caption);
     return (
-      <div className="space-y-3">
+      <div>
         <h2 className={styles.blockTitle}>
           {block.title}
         </h2>
-        <div className="relative h-56 w-full overflow-hidden rounded-[24px] border border-white/10 sm:h-72">
-          <Image src={block.url} alt={block.caption ?? block.title} fill unoptimized className="object-cover" />
-        </div>
-        {block.caption && <p className="text-sm leading-6 text-slate-400">{block.caption}</p>}
+        <figure className={styles.lessonFigure}>
+          <button data-photo-preview type="button" className={`focus-ring ${styles.illustration}`}
+            aria-label={`Роздивитися фото — ${block.title}`} aria-haspopup="dialog">
+            <Image src={block.url} alt={block.title} width={960} height={600} unoptimized />
+            <span className={styles.expandIcon}><Expand size={18} aria-hidden="true" /></span>
+          </button>
+          {caption && caption.trim() !== block.title.trim() && <figcaption>{caption}</figcaption>}
+        </figure>
       </div>
     );
   }
@@ -735,13 +468,13 @@ function renderBlock(block: ModuleContentBlock, anchor: string, requestedAnchor:
     return (
       <div className={styles.facts}>
         <h2 className={styles.blockTitle}>{block.title}</h2>
-        <ol className="mt-5 space-y-3">
+        <ol>
           {block.items?.map((item, i) => (
-            <li key={item} id={getFactAnchor(anchor, i)} data-material-anchor={getFactAnchor(anchor, i)} className="flex items-start gap-3 text-[0.97rem] text-slate-300">
-              <span aria-hidden="true" className="mt-0.5 flex size-6 flex-none items-center justify-center rounded-full bg-[rgba(40,178,158,0.12)] text-xs font-semibold text-[color:var(--brand-strong)]">
+            <li key={item} id={getFactAnchor(anchor, i)} data-material-anchor={getFactAnchor(anchor, i)}>
+              <span aria-hidden="true">
                 {i + 1}
               </span>
-              <span className="min-w-0 flex-1 leading-7">{item}</span>
+              <span className="min-w-0 flex-1">{item}</span>
               <MaterialLink anchor={getFactAnchor(anchor, i)} title={`${block.title}: ${item}`} compact className={styles.rowPermalink} />
             </li>
           ))}
@@ -751,24 +484,56 @@ function renderBlock(block: ModuleContentBlock, anchor: string, requestedAnchor:
   }
 
   if (block.type === "productCatalog") {
-    return <ProductCatalogBlockView block={block} anchor={anchor} requestedAnchor={requestedAnchor} navigationRequest={navigationRequest} guide={guide} />;
+    return <section>
+      <h2 className={styles.blockTitle}>{block.title}</h2>
+      {block.products.map((product, index) =>
+        <ProductCatalogCard key={product.slug} product={product} anchor={getProductAnchor(anchor, index)}
+          requestedAnchor={requestedAnchor} navigationRequest={navigationRequest} canCompare={canCompare} guide={guide} />
+      )}
+    </section>;
   }
 
   if (block.type === "text") {
     const calculatorMarker = "<!-- power-station-calculator -->";
-    const preparedHtml = prepareSearchableHtml(block.html, anchor).html;
+    const { html: preparedHtml, splitAt } = prepareSearchableHtml(block.html, anchor, {
+      responsiveTables: true, splitAfterHeading: note?.afterHeading
+    });
     const hasPowerStationCalculator = preparedHtml.includes(calculatorMarker);
-    const textSegments = hasPowerStationCalculator ? preparedHtml.split(calculatorMarker) : [preparedHtml];
+    const showExample = note && !hasPowerStationCalculator && (!note.afterHeading || splitAt !== undefined);
+    const textSegments = hasPowerStationCalculator ? preparedHtml.split(calculatorMarker)
+      : splitAt !== undefined ? [preparedHtml.slice(0, splitAt), preparedHtml.slice(splitAt)] : [preparedHtml];
+    const photos = examples === false || /<img\b/i.test(block.html) ? [] : chapterIllustrations(block.title, examples);
+    const heading = <h2 className={styles.blockTitle}>{block.title}</h2>;
 
     return (
-      <article className={`space-y-5 ${styles.lessonText}`}>
-        <h2 className={styles.blockTitle}>
-          {block.title}
-        </h2>
+      <article className={styles.lessonText}>
+        {photos.length ? (
+          <header className={styles.illustratedHeading}>
+            <div>
+              {heading}
+              {photos.length === 2 && photos.every(photo => photo.anchor) && (
+                <a href="#compare-models" className={`focus-ring ${styles.chapterCompare}`} data-lesson-extra=""
+                  data-compare-product={photos[0].anchor} data-compare-with={photos[1].anchor}>
+                  <Columns2 size={17} aria-hidden="true" /> Порівняти ці моделі
+                </a>
+              )}
+            </div>
+            <div className={styles.chapterPhotos} data-lesson-extra="">
+              {photos.map(photo => (
+                <button key={photo.image} type="button" data-photo-preview="" className="focus-ring"
+                  aria-haspopup="dialog" aria-label={`Роздивитися фото — ${photo.title}`}>
+                  <span><CatalogPhoto src={photo.image} alt={photo.title} /></span>
+                  {photo.anchor && <small>{photo.title}</small>}
+                </button>
+              ))}
+            </div>
+          </header>
+        ) : heading}
         <div className="space-y-4">
           {textSegments.map((segment, index) => (
             <div key={`${block.title}-segment-${index}`} className="space-y-4">
               {segment.trim() ? <RichTextFragment html={segment} /> : null}
+              {index === 0 && showExample && <PhotoExample note={note} />}
               {hasPowerStationCalculator && index < textSegments.length - 1 ? <PowerStationCalculatorCard /> : null}
             </div>
           ))}
@@ -778,16 +543,22 @@ function renderBlock(block: ModuleContentBlock, anchor: string, requestedAnchor:
   }
 
   return <p className="text-sm text-slate-400">Не вдалося відкрити матеріал. Повідомте адміністратора.</p>;
-}
+});
 
-export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz }: ModuleViewerProps) {
+export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz, hero, readerId, version, serverSeen, resumeTarget, nextLesson, withPhotoNotes }: ModuleViewerProps) {
   const router = useRouter();
-  const pages = useMemo(() => buildModulePages(blocks), [blocks]);
   const learningGuide = useMemo(() => getModuleLearningGuide(blocks, moduleId), [blocks, moduleId]);
-  const [activePageIndex, setActivePageIndex] = useState(0);
+  const hasCatalog = blocks.some(block => block.type === "productCatalog");
+  const toolbarRef = useRef<HTMLElement>(null);
+  const [activeTopic, setActiveTopic] = useState(0);
+  const cacheKey = readerId && `lesson:${readerId}:${moduleId}:${blocks.length}:${version ?? ""}`;
+  const [photo, setPhoto] = useState<Photo | null>(null);
+  const catalog = hero?.catalog;
+  const [selection, setSelection] = useState<[number, number] | null>(null);
+  const pair = catalog && (selection && selection.every(i => catalog.models[i]) ? selection : initialPair(catalog.models));
   const [readyModuleId, setReadyModuleId] = useState<number | null>(null);
   const [navigation, setNavigation] = useState({ anchor: "", request: 0 });
-  const [seenBlockIndexes, setSeenBlockIndexes] = useState<Set<number>>(new Set());
+  const [seenBlockIndexes, setSeenBlockIndexes] = useState(() => serverSeen ? new Set(serverSeen) : restoreTopics(blocks.length, initialProgressPct));
   const contentTopRef = useRef<HTMLDivElement>(null);
   const [savedProgress, setSavedProgress] = useState({ moduleId, pct: initialProgressPct });
   const savedProgressPct = savedProgress.moduleId === moduleId ? savedProgress.pct : initialProgressPct;
@@ -802,8 +573,23 @@ export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz }: 
     if (richPermalinkTimer.current) clearTimeout(richPermalinkTimer.current);
   }, []);
 
-  function copyRichPermalink(event: React.MouseEvent<HTMLElement>) {
+  function handleContentClick(event: React.MouseEvent<HTMLElement>) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    const picked = event.target instanceof Element
+      ? event.target.closest<HTMLElement>("[data-compare-product]")?.dataset : undefined;
+    if (picked?.compareProduct && catalog && pair) {
+      const index = catalog.models.findIndex(model => model.anchor === picked.compareProduct);
+      const other = catalog.models.findIndex(model => model.anchor === picked.compareWith);
+      if (index >= 0) setSelection(other >= 0 && other !== index ? [index, other] : selectFirstModel(pair, index));
+      return;
+    }
+    const preview = event.target instanceof Element ? event.target.closest("[data-photo-preview]") : null;
+    const image = preview instanceof HTMLImageElement ? preview : preview?.querySelector("img");
+    if (image?.src) {
+      const original = image.dataset.lessonPhoto;
+      setPhoto({ src: original?.startsWith("/materials/") ? original : image.src, alt: image.alt || "Ілюстрація до матеріалу" });
+      return;
+    }
     const link = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[data-rich-permalink="true"]') : null;
     const anchor = link?.dataset.materialPermalink;
     if (!link || !anchor || !contentTopRef.current?.contains(link) || !navigator.clipboard?.writeText) return;
@@ -836,18 +622,62 @@ export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz }: 
   }, [moduleId]);
 
   useEffect(() => {
-    if (typeof window === "undefined") {
-      setActivePageIndex(0);
-      setReadyModuleId(moduleId);
-      return;
+    if (!readerId || typeof document === "undefined" || !blocks.length) return;
+    function trackVisibleLesson() {
+      if (document.visibilityState !== "visible") return;
+      document.removeEventListener("visibilitychange", trackVisibleLesson);
+      requestJson("/api/lesson-visit", {
+        method: "PUT", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ moduleId }), keepalive: true
+      }).then(learningUpdated).catch(() => { /* A saved progress record also restores the lesson. */ });
     }
-    function followHash(hash: string, initial = false) {
+    document.addEventListener("visibilitychange", trackVisibleLesson);
+    trackVisibleLesson();
+    return () => document.removeEventListener("visibilitychange", trackVisibleLesson);
+  }, [moduleId, readerId, blocks.length]);
+
+  useEffect(() => {
+    setReadyModuleId(moduleId);
+    if (typeof window === "undefined") return;
+    function closeMenu() {
+      toolbarRef.current?.querySelectorAll("details[open]").forEach(menu => menu.removeAttribute("open"));
+    }
+    function onOutsideClick(event: Event) {
+      if (event.target instanceof Node && !toolbarRef.current?.contains(event.target)) closeMenu();
+    }
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      const trigger = toolbarRef.current?.querySelector<HTMLElement>("details[open] summary");
+      closeMenu();
+      trigger?.focus({ preventScroll: true });
+    }
+    function followHash(hash: string) {
       let anchor: string;
       try { anchor = decodeURIComponent(hash.replace(/^#/, "")); } catch { return; }
-      const blockIndex = findModuleBlockIndexForAnchor(moduleId, blocks, anchor);
-      const pageIndex = pages.findIndex((page) => page.blockIndexes.includes(blockIndex));
-      if (pageIndex >= 0) setActivePageIndex(pageIndex);
-      else if (initial || !anchor) setActivePageIndex(0);
+      if (anchor === "resume" && initialProgressPct >= 100) return;
+      if (anchor === "resume") {
+        let last = "";
+        let stored = null;
+        try {
+          if (cacheKey) {
+            last = window.localStorage.getItem(cacheKey + ":position") ?? "";
+            stored = window.sessionStorage.getItem(cacheKey);
+          }
+        } catch { /* The server percentage is enough to restore the first unread topic. */ }
+        if (resumeTarget) last = resumeTarget;
+        const seen = serverSeen ? new Set(serverSeen) : restoreTopics(blocks.length, initialProgressPct, stored);
+        const first = blocks.findIndex((_, index) => !seen.has(index));
+        const current = blocks.findIndex((_, index) => {
+          const topic = getModuleBlockAnchor(moduleId, index);
+          if (seen.has(index)) return false;
+          if (last === topic) return true;
+          const block = blocks[index];
+          if (block.type !== "productCatalog" || !last.startsWith(topic + "-product-")) return false;
+          return block.products.some((_, i) => last === getProductAnchor(topic, i));
+        });
+        anchor = current < 0 ? getModuleBlockAnchor(moduleId, Math.max(first, 0)) : last;
+      }
+      closeMenu();
       setNavigation((previous) => ({ anchor, request: previous.request + 1 }));
     }
     const onHashChange = () => followHash(window.location.hash);
@@ -862,22 +692,27 @@ export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz }: 
       const url = new URL(link.href, window.location.href);
       if (url.origin === window.location.origin && url.pathname === window.location.pathname && url.hash) followHash(url.hash);
     };
-    followHash(window.location.hash, true);
-    setReadyModuleId(moduleId);
+    followHash(window.location.hash);
+    document.addEventListener("pointerdown", onOutsideClick);
+    document.addEventListener("focusin", onOutsideClick);
+    document.addEventListener("keydown", onEscape);
     window.addEventListener("hashchange", onHashChange);
     window.addEventListener("popstate", onHashChange);
     window.addEventListener("material:navigate", onMaterialNavigate);
     document.addEventListener("click", onAnchorClick);
     return () => {
+      document.removeEventListener("pointerdown", onOutsideClick);
+      document.removeEventListener("focusin", onOutsideClick);
+      document.removeEventListener("keydown", onEscape);
       window.removeEventListener("hashchange", onHashChange);
       window.removeEventListener("popstate", onHashChange);
       window.removeEventListener("material:navigate", onMaterialNavigate);
       document.removeEventListener("click", onAnchorClick);
     };
-  }, [moduleId, blocks, pages]);
+  }, [moduleId, blocks, cacheKey, initialProgressPct, serverSeen, resumeTarget]);
 
   useEffect(() => {
-    if (typeof window === "undefined" || !navigation.anchor || readyModuleId !== moduleId) return;
+    if (typeof window === "undefined" || !navigation.anchor || navigation.anchor === "top" || readyModuleId !== moduleId) return;
     let frame = 0;
     let attempts = 0;
     let highlighted: HTMLElement | null = null;
@@ -889,251 +724,302 @@ export function ModuleViewer({ moduleId, blocks, initialProgressPct, hasQuiz }: 
         if (++attempts < 30) frame = window.requestAnimationFrame(reveal);
         return;
       }
-      if (target instanceof HTMLDetailsElement) target.open = true;
+      if (target instanceof HTMLDetailsElement) revealDetails(target);
       for (let ancestor = target.parentElement; ancestor && ancestor !== contentTopRef.current; ancestor = ancestor.parentElement) {
-        if (ancestor instanceof HTMLDetailsElement) ancestor.open = true;
+        if (ancestor instanceof HTMLDetailsElement) revealDetails(ancestor);
       }
       highlighted = target.hasAttribute("data-product-legacy-anchor") ? target.parentElement : target;
       if (!highlighted) return;
       highlighted.dataset.searchFocus = "true";
       if (!highlighted.hasAttribute("tabindex")) highlighted.setAttribute("tabindex", "-1");
       highlighted.focus({ preventScroll: true });
-      highlighted.scrollIntoView({ behavior: "instant", block: "center" });
+      const start = highlighted === contentTopRef.current || highlighted.hasAttribute("data-lesson-topic")
+        || highlighted.offsetHeight > window.innerHeight * 0.65;
+      highlighted.scrollIntoView({ behavior: "instant", block: start ? "start" : "center" });
     };
     frame = window.requestAnimationFrame(reveal);
     return () => {
       window.cancelAnimationFrame(frame);
       if (highlighted) delete highlighted.dataset.searchFocus;
     };
-  }, [activePageIndex, moduleId, navigation, readyModuleId]);
+  }, [moduleId, navigation, readyModuleId]);
 
   useEffect(() => {
-    setActivePageIndex((current) => Math.min(current, Math.max(pages.length - 1, 0)));
-  }, [pages.length]);
+    let stored: string | null = null;
+    try { if (cacheKey) stored = window.sessionStorage.getItem(cacheKey); } catch { /* Optional cache. */ }
+    setSeenBlockIndexes(serverSeen ? new Set(serverSeen) : restoreTopics(blocks.length, initialProgressPct, stored));
+  }, [cacheKey, moduleId, blocks.length, initialProgressPct, serverSeen]);
 
   useEffect(() => {
-    if (blocks.length === 0) {
-      return;
+    if (readyModuleId !== moduleId || !blocks.length) return;
+    let lastPosition = resumeTarget ?? "";
+    let pending = "";
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const sync = !!cacheKey && !!version && initialProgressPct < 100 && typeof window !== "undefined";
+    function flush() {
+      clearTimeout(timer);
+      if (!pending) return;
+      const body = pending;
+      const sentPosition = lastPosition;
+      pending = "";
+      requestJson("/api/lesson-visit", {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body, keepalive: true
+      }).then(learningUpdated).catch(() => {
+        // Retry on the next hide or navigation if no newer position superseded it.
+        if (!pending && lastPosition === sentPosition) pending = body;
+      });
     }
-
-    const seenByDefault = Math.round((initialProgressPct / 100) * blocks.length);
-    const prefill = new Set<number>();
-    for (let i = 0; i < seenByDefault; i += 1) {
-      prefill.add(i);
+    function onHide() { if (document.visibilityState === "hidden") flush(); }
+    if (sync) {
+      window.addEventListener("pagehide", flush);
+      document.addEventListener("visibilitychange", onHide);
     }
-
-    setSeenBlockIndexes(prefill);
-  }, [moduleId, blocks.length, initialProgressPct]);
-
-  useEffect(() => {
-    if (readyModuleId !== moduleId) return;
-    const activePage = pages[activePageIndex];
-
-    if (!activePage) {
-      return;
-    }
-
-    setSeenBlockIndexes((prev) => {
-      const next = new Set(prev);
-      activePage.blockIndexes.forEach((index) => next.add(index));
-      return next;
+    const stop = observeLesson(contentTopRef.current, (current, finished) => {
+      setActiveTopic(current);
+      if (cacheKey && typeof window !== "undefined" && document.visibilityState === "visible" && contentTopRef.current) {
+        const line = window.innerHeight * .33;
+        const bounds = contentTopRef.current.getBoundingClientRect();
+        if (bounds.top <= line && bounds.bottom > line) {
+          const topic = getModuleBlockAnchor(moduleId, current);
+          const product = document.elementFromPoint(window.innerWidth / 2, line)?.closest("article[data-material-anchor]")?.id;
+          const position = product?.startsWith(topic + "-product-") ? product : topic;
+          if (position !== lastPosition) {
+            lastPosition = position;
+            try { window.localStorage.setItem(cacheKey + ":position", position); } catch { /* Storage is optional. */ }
+            if (sync) {
+              const number = position === topic ? null : Number(position.slice((topic + "-product-").length));
+              pending = JSON.stringify({ moduleId, place: { version, count: blocks.length, topic: current + 1, product: number } });
+              clearTimeout(timer);
+              timer = setTimeout(flush, 550);
+            }
+          }
+        }
+      }
+      if (!finished.length) return;
+      setSeenBlockIndexes(previous => {
+        if (finished.every(index => previous.has(index))) return previous;
+        return new Set([...previous, ...finished]);
+      });
     });
-  }, [activePageIndex, pages, moduleId, readyModuleId]);
+    return () => {
+      stop?.();
+      if (sync) {
+        window.removeEventListener("pagehide", flush);
+        document.removeEventListener("visibilitychange", onHide);
+        flush();
+      }
+    };
+  }, [readyModuleId, moduleId, blocks.length, cacheKey, version, initialProgressPct, resumeTarget]);
+
+  useEffect(() => {
+    if (!cacheKey || readyModuleId !== moduleId) return;
+    try { window.sessionStorage.setItem(cacheKey, JSON.stringify([...seenBlockIndexes])); } catch { /* Storage may be disabled. */ }
+  }, [cacheKey, readyModuleId, moduleId, seenBlockIndexes]);
 
   const progressPct = useMemo(() => {
-    if (blocks.length === 0) return 0;
-    return Math.round((seenBlockIndexes.size / blocks.length) * 100);
-  }, [blocks.length, seenBlockIndexes]);
+    if (blocks.length === 0 || readyModuleId !== moduleId) return initialProgressPct;
+    return Math.max(initialProgressPct, Math.round((seenBlockIndexes.size / blocks.length) * 100));
+  }, [blocks.length, seenBlockIndexes, initialProgressPct, readyModuleId, moduleId]);
+  const canTakeQuiz = hasQuiz && (hero?.completed || (progressPct >= 100 && savedProgressPct >= 100));
 
   useEffect(() => {
-    if (readyModuleId !== moduleId) return;
+    if (readyModuleId !== moduleId || progressPct <= initialProgressPct || progressPct <= savedProgressPct) return;
     let active = true;
-    const timer = setTimeout(() => {
-      setIsSaving(true);
-      setSaveError(null);
-      requestJson<{ progress: { progressPct: number } }>("/api/progress", {
-        method: "POST", headers: { "content-type": "application/json" },
-        body: JSON.stringify({ moduleId, progressPct }), keepalive: true
-      }).then(({ progress }) => {
-        if (!active) return;
-        setSavedProgress((previous) => ({ moduleId, pct: previous.moduleId === moduleId ? Math.max(previous.pct, progress.progressPct) : progress.progressPct }));
-        if (progress.progressPct >= 100 && initialProgressPct < 100) router.refresh();
-      }).catch((error: unknown) => {
-        if (active) setSaveError(getRequestError(error, "Не вдалося зберегти прогрес"));
-      }).finally(() => { if (active) setIsSaving(false); });
-    }, 450);
+    // Start the write immediately so leaving a short section cannot cancel it.
+    // The server serializes writes and preserves the highest saved percentage.
+    setIsSaving(true);
+    setSaveError(null);
+    const topics = version ? { version, count: blocks.length, seen: [...seenBlockIndexes] } : undefined;
+    requestJson<{ progress: { progressPct: number }; seen?: number[] }>("/api/progress", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ moduleId, progressPct, topics }), keepalive: true
+    }).then(({ progress, seen }) => {
+      learningUpdated();
+      if (!active) return;
+      if (seen && progress.progressPct > progressPct) {
+        setSeenBlockIndexes(previous => new Set([...previous, ...seen]));
+      }
+      setSavedProgress((previous) => ({ moduleId, pct: previous.moduleId === moduleId ? Math.max(previous.pct, progress.progressPct) : progress.progressPct }));
+      if (progress.progressPct >= 100 && initialProgressPct < 100) router.refresh();
+    }).catch((error: unknown) => {
+      if (active) setSaveError(getRequestError(error, "Не вдалося зберегти прогрес"));
+    }).finally(() => { if (active) setIsSaving(false); });
 
-    return () => { active = false; clearTimeout(timer); };
-  }, [moduleId, progressPct, initialProgressPct, router, retrySave, readyModuleId]);
+    return () => { active = false; };
+  }, [moduleId, progressPct, initialProgressPct, router, retrySave, readyModuleId, savedProgressPct, version, blocks.length, seenBlockIndexes]);
 
-  const activePage = pages[activePageIndex];
-  const getBlockAnchor = (blockIndex: number) => getModuleBlockAnchor(moduleId, blockIndex);
-
-  function openPage(index: number) {
-    setActivePageIndex(index);
-    const anchor = getModuleBlockAnchor(moduleId, pages[index]?.blockIndexes[0] ?? 0);
-    setNavigation((previous) => ({ anchor, request: previous.request + 1 }));
-    const url = new URL(window.location.href);
-    url.hash = anchor;
-    if (url.href !== window.location.href) window.history.pushState(null, "", url);
-    const behavior = window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
-    contentTopRef.current?.scrollIntoView({ behavior, block: "start" });
-  }
-
-  return (
-    <section className={styles.viewer} aria-label="Навчальний матеріал" onClick={copyRichPermalink}>
+  const firstUnread = blocks.findIndex((_, index) => !seenBlockIndexes.has(index));
+  const resume = firstUnread >= 0 && (progressPct > 0 || !!resumeTarget) && progressPct < 100;
+  const contentId = `module-${moduleId}-content`;
+  const viewer = (
+    <section className={styles.viewer} aria-label="Навчальний матеріал" onClick={handleContentClick}>
+      {photo && <PhotoDialog photo={photo} onClose={() => setPhoto(null)} />}
       <span role="status" aria-live="polite" aria-atomic="true" className={richPermalinkStatus ? styles.permalinkStatus : "sr-only"}>{richPermalinkStatus}</span>
-      <aside className={`card ${styles.sidebar}`}>
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-slate-200">Зміст матеріалу</h2>
-          <span className="rounded-full border border-white/10 bg-white/[0.03] px-2.5 py-1 text-[11px] font-semibold tabular-nums text-slate-500">
-            {pages.length}
+      {blocks.length > 0 && <aside className={styles.toolbar} ref={toolbarRef} aria-label="Навігація уроком">
+        <div className={styles.toolbarRow}>
+          <details name={contentId}>
+            <summary className="focus-ring">
+              <List size={17} aria-hidden="true" /> Зміст <ChevronDown size={14} aria-hidden="true" />
+            </summary>
+            <nav className={styles.popover} aria-label="Зміст уроку">
+              <a className="focus-ring" href="#top">
+                <ArrowUp size={16} className={styles.topicNumber} aria-hidden="true" /> На початок сторінки
+              </a>
+              <ol>
+                {blocks.map((block, index) => (
+                  <li key={index}>
+                    <a className="focus-ring" href={`#${getModuleBlockAnchor(moduleId, index)}`}
+                      aria-current={index === activeTopic ? "step" : undefined}>
+                      <span className={styles.topicNumber}>{seenBlockIndexes.has(index)
+                        ? <><CheckCircle2 size={15} aria-hidden="true" /><span className="sr-only">Переглянуто</span></>
+                        : String(index + 1).padStart(2, "0")}</span>
+                      {block.title}
+                    </a>
+                  </li>
+                ))}
+              </ol>
+              {learningGuide && <LearningGuideLinks guide={learningGuide} moduleId={moduleId} />}
+            </nav>
+          </details>
+          <span className={styles.currentTopic} key={activeTopic}>
+            <span className={styles.position}>{activeTopic + 1} / {blocks.length}</span>
+            <span className={styles.topicCaption}>{blocks[activeTopic]?.title}</span>
           </span>
+          <SaveButton compact anchor={getModuleBlockAnchor(moduleId, activeTopic)} title={blocks[activeTopic]?.title} />
+          {hasCatalog && <CatalogSearch blocks={blocks} moduleId={moduleId} />}
+          {blocks.length > 1 && <nav className={styles.topicSteps} aria-label="Перехід між темами">
+            {[-1, 1].map(direction => {
+              const target = activeTopic + direction;
+              const Icon = direction < 0 ? ChevronLeft : ChevronRight;
+              const label = direction < 0 ? "Попередня тема" : "Наступна тема";
+              return blocks[target] ? (
+                <a key={direction} href={`#${getModuleBlockAnchor(moduleId, target)}`} className="focus-ring"
+                  title={blocks[target].title} aria-label={`${label} — ${blocks[target].title}`}>
+                  <Icon size={17} aria-hidden="true" />
+                </a>
+              ) : <span key={direction} aria-hidden="true"><Icon size={17} /></span>;
+            })}
+          </nav>}
+          <span className={styles.percent}>{progressPct}%</span>
         </div>
+        <div className={styles.track} role="progressbar" aria-label="Переглянутий матеріал"
+          aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
+          {blocks.map((_, index) => <div key={index} data-read={seenBlockIndexes.has(index)}
+            data-current={index === activeTopic} />)}
+        </div>
+      </aside>}
 
-        <nav className={styles.moduleNav} aria-label="Зміст матеріалу">
-          <ol className={styles.moduleNavList}>
-          {pages.map((page, index) => {
-            const active = index === activePageIndex;
-            const done = !active && page.blockIndexes.every((blockIndex) => seenBlockIndexes.has(blockIndex));
-            const stateClass = active
-              ? "module-nav-page-active"
-              : done
-                ? "module-nav-page-done"
-                : "module-nav-page-idle";
-
-            return (
-              <li key={index}>
-              <button
-                type="button"
-                onClick={() => openPage(index)}
-                aria-current={active ? "step" : undefined}
-                aria-controls={`module-${moduleId}-content`}
-                className={`focus-ring module-nav-page ${stateClass}`}
-              >
-                <span className="flex min-w-0 items-start gap-3">
-                  <span className={styles.pageNumber} aria-hidden="true">
-                    {done ? <CheckCircle2 className="size-4 text-[color:var(--brand-strong)]" /> : String(index + 1).padStart(2, "0")}
-                  </span>
-                  <span className={styles.pageName}>
-                    <span className="block text-sm font-medium leading-5">{page.title}</span>
-                    {page.blocks.length > 1 ? <span className={styles.pageTopics}>{page.blocks.slice(1).map((block) => block.title).join(" · ")}</span> : null}
-                    <span className="sr-only">{active ? "Поточний розділ" : done ? "Переглянуто" : "Ще не переглянуто"}</span>
-                  </span>
-                </span>
-              </button>
-              </li>
-            );
-          })}
-          </ol>
-        </nav>
-
-        <div className="mt-4 overflow-hidden rounded-[22px] border border-white/10 bg-white/[0.02]">
-          <div className="p-3.5">
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">Прогрес</p>
-              <p className="font-[var(--font-heading)] text-lg font-bold text-ink">{progressPct}%</p>
+      <div ref={contentTopRef} id={contentId} className={styles.content}>
+        {blocks.length === 0 && <p className="py-8 text-slate-400">Навчальні матеріали ще не опубліковані.</p>}
+        {blocks.map((block, index) => {
+          const anchor = getModuleBlockAnchor(moduleId, index);
+          return <Fragment key={anchor}>
+            <div id={anchor} tabIndex={-1} data-lesson-topic={index}
+              data-material-anchor={anchor} className={styles.topic}>
+              <LessonBlock block={block} anchor={anchor}
+                note={withPhotoNotes && block.type === "text" ? lessonPhotoNote(block.title, block.html) : undefined}
+                guide={learningGuide}
+                canCompare={catalog?.catalogId === moduleId}
+                examples={index > 0 && catalog?.models}
+                requestedAnchor={block.type === "productCatalog" ? navigation.anchor : ""}
+                navigationRequest={block.type === "productCatalog" ? navigation.request : 0} />
+              {learningGuide && <LearningSourceReferences guide={learningGuide} anchor={anchor} />}
             </div>
-            <div className="progress-track mt-2.5" role="progressbar" aria-label="Переглянутий матеріал" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
-              <div className="progress-fill" style={{ width: `${progressPct}%` }} />
-            </div>
-            <p className="mt-2.5 text-xs leading-5 text-slate-500">
-              {progressPct >= 100
-                ? savedProgressPct >= 100 ? hasQuiz ? "Весь матеріал переглянуто. Можна складати тест." : "Матеріал завершено, прогрес збережено."
-                  : "Зберігаємо завершення матеріалу…"
-                : hasQuiz ? "Тест відкриється після перегляду всіх розділів." : "Перегляньте всі розділи, щоб завершити матеріал."}
-            </p>
-          </div>
-
-          {saveError && <div role="alert" className="px-4 pb-3 text-sm text-rose-200">
+            {index === 0 && catalog && pair && (
+              <LessonComparison models={catalog.models} catalogId={catalog.catalogId} moduleId={moduleId}
+                pair={pair} onChange={setSelection} />
+            )}
+          </Fragment>;
+        })}
+        {learningGuide && <div className={styles.guide}>
+          <LearningGuideOverview guide={learningGuide} moduleId={moduleId} />
+          <LearningGuideResources guide={learningGuide} moduleId={moduleId} />
+        </div>}
+        {blocks.length > 0 && <footer className={styles.finish}>
+          {saveError ? <div role="alert" className="text-rose-200">
             {saveError}
-            <button type="button" onClick={() => setRetrySave((value) => value + 1)} disabled={isSaving}
+            <button type="button" onClick={() => setRetrySave(value => value + 1)} disabled={isSaving}
               className="focus-ring ml-2 rounded px-2 py-1 underline disabled:opacity-50">Спробувати ще раз</button>
-          </div>}
-          {progressPct >= 100 && savedProgressPct >= 100 && hasQuiz ? (
-            <a
-              href={`/module/${moduleId}/quiz`}
-              className="focus-ring flex items-center justify-center gap-2 border-t border-white/10 bg-[linear-gradient(135deg,rgba(40,178,158,0.22),rgba(13,16,28,0.9))] px-4 py-3 text-sm font-semibold text-white transition hover:brightness-110"
-            >
-              <ArrowRight className="size-4" aria-hidden="true" />
-              Перейти до тесту
+          </div> : canTakeQuiz ? <>
+            <span>Усі теми переглянуто. Перевірте свої знання.</span>
+            <a href={`/module/${moduleId}/quiz`} className="focus-ring portal-action">
+              Перейти до тесту <ArrowRight size={17} aria-hidden="true" />
             </a>
-          ) : hasQuiz ? (
-            <div className="flex items-center justify-center gap-2 border-t border-white/10 bg-white/[0.015] px-4 py-3 text-sm font-medium text-slate-500">
-              {progressPct >= 100 ? "Очікуємо збереження прогресу…" : "Тест після 100%"}
-            </div>
-          ) : null}
-        </div>
-      </aside>
-
-      <div ref={contentTopRef} id={`module-${moduleId}-content`} className={`card animate-fadeUp ${styles.content}`}>
-        {learningGuide && <LearningGuideOverview guide={learningGuide} moduleId={moduleId} />}
-        {activePage ? (
-          <div className="space-y-8">
-            <p className={styles.eyebrow}>Розділ {activePageIndex + 1} із {pages.length}</p>
-            {activePage.blocks.length > 1 ? (
-              <nav className={styles.topicNav} aria-label="Теми поточного розділу">
-                <p className={styles.topicNavLabel}>У цьому розділі</p>
-                <ol className={styles.topicLinks}>
-                  {activePage.blocks.map((block, index) => (
-                    <li key={`${block.title}-${index}`}>
-                      <a
-                        href={`#${getBlockAnchor(activePage.blockIndexes[index])}`}
-                        className={`focus-ring ${styles.topicLink}`}
-                      >
-                        <span className={styles.topicNumber} aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
-                        <span>{block.title}</span>
-                        <ChevronRight className="ml-auto size-4 shrink-0 text-slate-500" aria-hidden="true" />
-                      </a>
-                    </li>
-                  ))}
-                </ol>
-              </nav>
-            ) : null}
-
-            <div className={styles.topics}>
-              {activePage.blocks.map((block, index) => (
-                <div
-                  key={`${block.title}-${index}`}
-                  id={getBlockAnchor(activePage.blockIndexes[index])}
-                  tabIndex={-1}
-                  className={styles.topic}
-                >
-                  {renderBlock(block, getBlockAnchor(activePage.blockIndexes[index]), navigation.anchor, navigation.request, learningGuide)}
-                  {learningGuide && block.type !== "productCatalog" && <LearningSourceReferences guide={learningGuide} anchor={getBlockAnchor(activePage.blockIndexes[index])} />}
+          </> : firstUnread >= 0 ? <>
+            <span>Переглянуто тем · {seenBlockIndexes.size} із {blocks.length}</span>
+            <a className="focus-ring portal-secondary" href={`#${getModuleBlockAnchor(moduleId, firstUnread)}`}>
+              До пропущеної теми <ArrowRight size={16} aria-hidden="true" />
+            </a>
+          </> : savedProgressPct >= 100 ? (
+            <div className={styles.completedLesson}>
+              <div className={styles.completionRow}>
+                <div className={styles.completionStatus} role="status">
+                  <CheckCircle2 aria-hidden="true" size={40} strokeWidth={1.6} />
+                  <div><strong>Урок завершено</strong><span>100% · Прогрес збережено</span></div>
                 </div>
-              ))}
+                <Link href="/brands" className="focus-ring portal-secondary">Усі матеріали</Link>
+              </div>
+              {nextLesson && (
+                <Link className={`focus-ring ${styles.nextLesson}`} href={`/module/${nextLesson.id}`}>
+                  <div className={styles.nextLessonCopy}>
+                    <span>{nextLesson.progress ? "Продовжити читання" : "Наступний урок"} · {nextLesson.minutes} хв</span>
+                    <h2>{nextLesson.title}</h2>
+                    <span className={styles.nextAction}>
+                      {nextLesson.progress ? `Продовжити з ${nextLesson.progress}%` : "Відкрити урок"}
+                      <ArrowRight size={17} aria-hidden="true" />
+                    </span>
+                  </div>
+                  {nextLesson.artwork}
+                </Link>
+              )}
             </div>
-          </div>
-        ) : (
-          <p className="py-8 text-slate-400">Навчальні матеріали ще не опубліковані.</p>
-        )}
-
-        {learningGuide && <LearningGuideResources guide={learningGuide} moduleId={moduleId} />}
-        {pages.length > 1 ? <nav aria-label="Перехід між розділами" className={styles.pageControls}>
-          <button
-            type="button"
-            onClick={() => openPage(Math.max(0, activePageIndex - 1))}
-            disabled={activePageIndex === 0}
-            className="focus-ring module-btn-back"
-          >
-            <ArrowLeft className="size-4" aria-hidden="true" />
-            Назад
-          </button>
-          <span className="text-xs font-semibold tabular-nums text-slate-500">
-            <span className="sr-only">Розділ </span>{activePageIndex + 1} / {pages.length}
-          </span>
-          <button
-            type="button"
-            onClick={() => openPage(Math.min(pages.length - 1, activePageIndex + 1))}
-            disabled={activePageIndex >= pages.length - 1}
-            className="focus-ring module-btn-next"
-          >
-            Далі
-            <ArrowRight className="size-4" aria-hidden="true" />
-          </button>
-        </nav> : null}
+          ) : <span role="status">Зберігаємо прогрес…</span>}
+        </footer>}
       </div>
     </section>
+  );
+
+  if (!hero) return viewer;
+
+  return (
+    <>
+      <section className={`card collection-hero module-hero ${styles.cover}`}>
+        <div>
+          {hero.details}
+          <div className="lesson-progress">
+            <span>{!hasQuiz && savedProgressPct >= 100 ? "Завершено" : progressPct > initialProgressPct ? "Переглянуто" : hero.initialStatus}</span>
+            <div className="progress-track" role="progressbar" aria-label="Переглянуто матеріалу"
+              aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}>
+              <div className="progress-fill" style={{ width: progressPct + "%" }} />
+            </div>
+            <strong>{progressPct}%</strong>
+          </div>
+          <div className="lesson-actions">
+            <a href={resume ? `#${progressPct === initialProgressPct && resumeTarget ? resumeTarget : getModuleBlockAnchor(moduleId, firstUnread)}` : `#${contentId}`} className={canTakeQuiz ? "focus-ring portal-secondary" : "focus-ring portal-action"}>
+              {resume ? "Продовжити читання" : "До матеріалу"} <ArrowDown size={17} aria-hidden="true" />
+            </a>
+            <SaveButton />
+            {catalog && <a href="#compare-models" className={`focus-ring ${styles.compareLink}`}>
+              <Columns2 size={17} aria-hidden="true" />Порівняти моделі
+            </a>}
+            {canTakeQuiz && (
+              <Link href={`/module/${moduleId}/quiz`} className="focus-ring portal-action">
+                Перейти до тесту <ArrowRight size={17} aria-hidden="true" />
+              </Link>
+            )}
+            {hasQuiz && !canTakeQuiz && (
+              <span>{progressPct < 100 ? "Тест відкриється після перегляду всіх тем." : "Тест відкриється після збереження прогресу."}</span>
+            )}
+          </div>
+          {hero.result}
+        </div>
+        {hero.artwork ?? (catalog && pair && (
+          <LessonGallery models={catalog.models} index={pair[0]}
+            select={index => setSelection(selectFirstModel(pair, index))}
+            enlarge={model => setPhoto({ src: model.image, alt: model.title })} />
+        ))}
+      </section>
+      {viewer}
+    </>
   );
 }

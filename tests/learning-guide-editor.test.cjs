@@ -32,7 +32,7 @@ function guide() {
     sources: [{ id: 'apple', title: 'Apple', url: 'https://support.apple.com/en-us/102659', scope: 'Перенесення даних.', anchors: ['module-1-topic-1', 'module-1-topic-3-product-2'] }],
     video: { title: 'Quick Start', url: 'https://www.youtube.com/watch?v=8UrN8XBP9PE', author: 'Apple Support', summary: ['Підготуйте обидва пристрої.'], exercise: 'Поясніть послідовність.' },
     practice: [{ id: 'switch', title: 'Зміна пристрою', situation: 'Клієнт переходить на інший iPhone.', prompt: 'Які дані потрібно уточнити?', explanation: 'Визначте спосіб перенесення даних і підготуйте пристрої.', sourceIds: ['apple'] }],
-    models3d: [{ title: 'Офіційний перегляд', url: 'https://www.apple.com/iphone-18-pro/', variant: 'US/eSIM', note: 'Відкривається на сайті виробника.' }] };
+  };
 }
 const text = (title, metadata) => ({ type: 'text', title, html: '<p>Зміст</p>', ...(metadata ? { learningGuide: metadata } : {}) });
 const product = title => ({ slug: title, title, overview: [], highlights: [], colors: [{ label: 'Black', imageUrl: '/black.png', caption: 'Чорний', default: true }] });
@@ -93,7 +93,8 @@ test('moving and removing products rebinds model-specific routes and sources wit
 test('the guide editor provides structured fields for every content section without a JSON textarea', () => {
   const { LearningGuideEditor } = loadSource('components/admin/LearningGuideEditor.tsx');
   const markup = renderToStaticMarkup(React.createElement(LearningGuideEditor, { value: guide(), moduleId: 1, blocks: [text('Основи')], onChange() {} }));
-  for (const label of ['Що працівник зможе зробити', 'Попередні знання', 'Маршрут для першого вивчення', 'Швидкий довідник', 'Офіційні джерела', 'Український конспект', 'Практичні сценарії', 'Пояснення відповіді', '3D-перегляди та авторські моделі']) assert.ok(markup.includes(label), label);
+  assert.doesNotMatch(markup, /3D-перегляди|Sketchfab/);
+  for (const label of ['Що працівник зможе зробити', 'Попередні знання', 'Маршрут для першого вивчення', 'Швидкий довідник', 'Офіційні джерела', 'Український конспект', 'Практичні сценарії', 'Пояснення відповіді']) assert.ok(markup.includes(label), label);
   assert.doesNotMatch(markup, /JSON/);
 });
 

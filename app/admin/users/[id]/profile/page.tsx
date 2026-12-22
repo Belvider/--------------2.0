@@ -17,10 +17,10 @@ export default async function AdminLearningProfilePage({ params }: { params: Pro
   return <>
     <section className="card flex flex-wrap items-center justify-between gap-3 px-4 py-3 text-sm sm:px-5" aria-label="Перегляд профілю адміністратором">
       <div className="flex flex-wrap items-center gap-3">
-        <Link href="/admin/users" className="focus-ring inline-flex items-center gap-2 rounded-lg text-slate-300 hover:text-white"><ArrowLeft className="size-4" aria-hidden="true" />До користувачів</Link>
-        <span className="inline-flex items-center gap-2 text-xs text-[#b6a0df]"><ShieldCheck className="size-3.5" aria-hidden="true" />Перегляд для аналізу</span>
+        <Link href="/admin/users" className="focus-ring inline-flex items-center gap-2 rounded-full text-slate-300 hover:text-white"><ArrowLeft className="size-4" aria-hidden="true" />До користувачів</Link>
+        <span className="inline-flex items-center gap-2 text-xs text-[var(--mint)]"><ShieldCheck className="size-3.5" aria-hidden="true" />Перегляд для аналізу</span>
       </div>
-      <Link href={`/admin/users/${id}#profile-data`} className="focus-ring inline-flex items-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5"><PencilLine className="size-3.5" aria-hidden="true" />Редагувати дані</Link>
+      <Link href={`/admin/users/${id}#profile-data`} className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/10 px-3 py-2 text-xs font-semibold text-slate-200 hover:bg-white/5"><PencilLine className="size-3.5" aria-hidden="true" />Редагувати дані</Link>
     </section>
     <LearningProfile profile={profile} isOwnProfile={false} />
   </>;

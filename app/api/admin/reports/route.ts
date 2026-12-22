@@ -1,3 +1,4 @@
+import { quizzesEnabled, readingStatus } from "@/lib/lesson-mode";
 import { Role } from "@prisma/client";
 import { NextResponse } from "next/server";
 import { requireRole } from "@/lib/auth";
@@ -13,7 +14,7 @@ export async function GET(request: Request) {
   const department = url.searchParams.get("department") || undefined;
   const brand = url.searchParams.get("brand") || undefined;
 
-  const progressRows = await prisma.userProgress.findMany({
+  const storedProgress = await prisma.userProgress.findMany({
     where: {
       user: {
         department: department ?? undefined
@@ -46,7 +47,8 @@ export async function GET(request: Request) {
       }
     }
   });
-  const attemptRows = await prisma.quizAttempt.findMany({
+  const progressRows = storedProgress.map(readingStatus);
+  const attemptRows = quizzesEnabled ? await prisma.quizAttempt.findMany({
     where: {
       user: {
         department: department ?? undefined
@@ -78,7 +80,7 @@ export async function GET(request: Request) {
         }
       }
     }
-  });
+  }) : [];
 
   const reportUsers = await prisma.user.findMany({
     where: { department },

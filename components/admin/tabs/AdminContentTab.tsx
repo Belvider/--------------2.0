@@ -23,23 +23,26 @@ type PortalPage = {
 type AdminContentTabProps = {
   role: Role;
   initialBrands: AdminContentBrandRow[];
+  initialDrafts?: boolean;
+  showCreate?: boolean;
   portalPages: PortalPage[];
   onNotice: (msg: string) => void;
 };
 
-export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: AdminContentTabProps) {
+export function AdminContentTab({ role, initialBrands, portalPages, onNotice, showCreate, initialDrafts }: AdminContentTabProps) {
   const router = useRouter();
-  const [brandRows, setBrandRows] = useState(initialBrands);
-  const [categoryBrandId, setCategoryBrandId] = useState(initialBrands[0] ? String(initialBrands[0].id) : "");
-  const [moduleBrandId, setModuleBrandId] = useState(initialBrands[0] ? String(initialBrands[0].id) : "");
-  const [moduleCategoryId, setModuleCategoryId] = useState(
-    initialBrands[0]?.categories[0] ? String(initialBrands[0].categories[0].id) : ""
-  );
+  const [view, setView] = useState(showCreate && role === "ADMIN" ? "create" : "modules");
+  const [createKind, setCreateKind] = useState("module");
+  const [lastCreated, setLastCreated] = useState<number | null>(null);
+  const brandRows = useMemo(() => initialBrands.filter(brand => brand.slug !== "pineapple-academy"), [initialBrands]);
+  const firstBrand = brandRows[0];
+  const [categoryBrandId, setCategoryBrandId] = useState(firstBrand ? String(firstBrand.id) : "");
+  const [moduleBrandId, setModuleBrandId] = useState(firstBrand ? String(firstBrand.id) : "");
+  const [moduleCategoryId, setModuleCategoryId] = useState(firstBrand?.categories[0] ? String(firstBrand.categories[0].id) : "");
   const [newBrandLogoUrl, setNewBrandLogoUrl] = useState("");
   const [newModuleImageUrl, setNewModuleImageUrl] = useState("");
   const [isCreating, setIsCreating] = useState(false);
 
-  useEffect(() => { setBrandRows(initialBrands); }, [initialBrands]);
 
   useEffect(() => {
     const b = brandRows.find((b) => String(b.id) === moduleBrandId);
@@ -53,8 +56,6 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
     [brandRows, moduleBrandId]
   );
 
-  const totalCategories = brandRows.reduce((s, b) => s + b.categoryCount, 0);
-  const totalModules = brandRows.reduce((s, b) => s + b.moduleCount, 0);
 
   async function createBrand(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -161,6 +162,7 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
       onNotice(`Чернетку модуля «${data.module.title}» створено`);
       form.reset();
       setNewModuleImageUrl("");
+      setLastCreated(data.module.id);
       router.refresh();
     } catch (requestError) {
       onNotice(getRequestError(requestError));
@@ -173,22 +175,20 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
 
   return (
     <div className="mt-6 space-y-5">
-      {/* Статистика */}
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+      <div className="admin-filter-row" role="group" aria-label="Розділ матеріалів">
         {[
-          { label: "Бренди", value: brandRows.length },
-          { label: "Категорії", value: totalCategories },
-          { label: "Модулі", value: totalModules },
-          { label: "Тип доступу", value: role === "ADMIN" ? "Повний" : "Перегляд" }
-        ].map((s) => (
-          <div key={s.label} className="rounded-[14px] border border-white/10 bg-white/[0.025] p-4">
-            <p className="text-[0.65rem] font-semibold uppercase tracking-[0.2em] text-slate-500">{s.label}</p>
-            <p className="mt-2 font-[var(--font-heading)] text-2xl font-semibold text-ink">{s.value}</p>
-          </div>
+          ["modules", "Модулі"], ["structure", "Бренди й категорії"], ["pages", "Сторінки порталу"],
+          ...(role === "ADMIN" ? [["create", "+ Створити"]] : [])
+        ].map(([id, title]) => (
+          <button key={id} type="button" className="focus-ring" aria-pressed={view === id} onClick={() => setView(id)}>{title}</button>
         ))}
+        {role === "ADMIN" && <Link className="focus-ring desk-button" href="/admin/showcase">Новинки на головній</Link>}
+        {role === "ADMIN" && <Link className="focus-ring desk-button" href="/admin/media"><ImagePlus size={16} />Медіабібліотека</Link>}
       </div>
-
-      {/* Portal pages */}
+      <div hidden={view !== "modules" && view !== "structure"}>
+        <AdminContentTree role={role} brands={initialBrands} structure={view === "structure"} initialDrafts={initialDrafts} />
+      </div>
+      <div hidden={view !== "pages"}>
       <section className="rounded-[14px] border border-white/10 bg-white/[0.025] p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="flex items-center gap-3">
@@ -200,23 +200,24 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
               <h3 className="mt-0.5 font-[var(--font-heading)] text-base font-semibold text-white">Сервіс, кредити та аксесуари</h3>
             </div>
           </div>
-          {role === "ADMIN" && (
-            <Link href="/admin/media" className="focus-ring inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-4 py-2.5 text-sm font-semibold text-ink">
-              <ImagePlus className="size-4" aria-hidden="true" />
-              Медіабібліотека
-            </Link>
-          )}
         </div>
         <div className="mt-5">
           <AdminPortalPagesTree role={role} pages={portalPages} />
         </div>
       </section>
+      </div>
 
-      {role === "ADMIN" ? (
-        <div className="space-y-4">
-          <div className="grid gap-4 xl:grid-cols-2 xl:items-start">
+      {role === "ADMIN" && (
+        <div className="space-y-4" hidden={view !== "create"}>
+          <div role="group" className="admin-filter-row" aria-label="Що створити">
+            {[["module", "Модуль"], ["category", "Категорія"], ["brand", "Бренд"]].map(([id, label]) =>
+              <button key={id} type="button" className="focus-ring" aria-pressed={createKind === id} onClick={() => setCreateKind(id)}>{label}</button>
+            )}
+          </div>
+          {lastCreated && <Link href={`/admin/modules/${lastCreated}`} className="focus-ring desk-button">Перейти до створеної чернетки →</Link>}
+          <div hidden={createKind === "module"}>
             {/* Новий бренд */}
-            <section className="rounded-[14px] border border-white/10 bg-white/[0.025] p-5">
+            <section hidden={createKind !== "brand"} className="rounded-[14px] border border-white/10 bg-white/[0.025] p-5">
               <div className="flex items-center gap-3 mb-5">
                 <div className="inline-flex size-10 items-center justify-center rounded-[10px] border border-white/10 bg-white/[0.03]">
                   <BookPlus className="size-4 text-[color:var(--brand-strong)]" aria-hidden="true" />
@@ -237,7 +238,7 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
             </section>
 
             {/* Нова категорія */}
-            <section className="rounded-[14px] border border-white/10 bg-white/[0.025] p-5">
+            <section hidden={createKind !== "category"} className="rounded-[14px] border border-white/10 bg-white/[0.025] p-5">
               <div className="flex items-center gap-3 mb-5">
                 <div className="inline-flex size-10 items-center justify-center rounded-[10px] border border-white/10 bg-white/[0.03]">
                   <Building2 className="size-4 text-[color:var(--brand-strong)]" aria-hidden="true" />
@@ -260,7 +261,7 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
           </div>
 
           {/* Новий модуль */}
-          <section className="rounded-[14px] border border-white/10 bg-white/[0.025] p-5">
+          <section hidden={createKind !== "module"} className="rounded-[14px] border border-white/10 bg-white/[0.025] p-5">
             <div className="flex items-center justify-between gap-4 mb-5">
               <div className="flex items-center gap-3">
                 <div className="inline-flex size-10 items-center justify-center rounded-[10px] border border-white/10 bg-white/[0.03]">
@@ -271,14 +272,13 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
                   <h3 className="font-[var(--font-heading)] text-base font-semibold text-white">Новий модуль</h3>
                 </div>
               </div>
-              <span className="rounded-full border border-white/10 bg-white/[0.025] px-3 py-1 text-[10px] font-semibold text-slate-500">Без ручного JSON</span>
             </div>
             <p className="mb-4 text-sm leading-6 text-slate-400">Новий модуль зберігається як чернетка. Наповніть його в редакторі та ввімкніть «Опубліковано», щоб відкрити доступ працівникам.</p>
             <form onSubmit={createModule} className="grid gap-3 lg:grid-cols-2">
-              <select value={moduleBrandId} onChange={(e) => setModuleBrandId(e.target.value)} className={inputCls}>
+              <select aria-label="Бренд модуля" value={moduleBrandId} onChange={(e) => setModuleBrandId(e.target.value)} className={inputCls}>
                 {brandRows.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
               </select>
-              <select name="categoryId" value={moduleCategoryId} onChange={(e) => setModuleCategoryId(e.target.value)} required disabled={!moduleCategories.length} className={inputCls + " disabled:opacity-50"}>
+              <select aria-label="Категорія модуля" name="categoryId" value={moduleCategoryId} onChange={(e) => setModuleCategoryId(e.target.value)} required disabled={!moduleCategories.length} className={inputCls + " disabled:opacity-50"}>
                 {moduleCategories.length ? moduleCategories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>) : <option value="">Немає категорій</option>}
               </select>
               <input name="title" placeholder="Назва модуля" required className={inputCls + " lg:col-span-2"} />
@@ -297,13 +297,7 @@ export function AdminContentTab({ role, initialBrands, portalPages, onNotice }: 
             </form>
           </section>
         </div>
-      ) : (
-        <div className="rounded-[14px] border border-white/10 bg-white/[0.025] px-4 py-4 text-sm text-slate-600">
-          Створення контенту доступне лише адміністраторам.
-        </div>
       )}
-
-      <AdminContentTree role={role} brands={brandRows} />
     </div>
   );
 }

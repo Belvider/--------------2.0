@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { getRequestError } from "@/lib/http-client";
 
@@ -273,7 +273,7 @@ export function AdminPortalPageEditor({ page }: AdminPortalPageEditorProps) {
 
           <div className="mt-6 space-y-4">
             {content.cards.map((card, index) => (
-              <section key={card.id} className="rounded-[28px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(8,10,18,0.14))] p-4 shadow-[0_18px_40px_rgba(0,0,0,0.18)] sm:p-5">
+              <section key={card.id} className="rounded-[28px] border border-white/[0.08] bg-[linear-gradient(180deg,rgba(255,255,255,0.04),rgba(8,9,10,0.14))] p-4 shadow-[0_18px_40px_rgba(0,0,0,0.18)] sm:p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4 border-b border-white/[0.06] pb-5">
                   <div className="min-w-0 flex-1">
                     <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Картка {index + 1}</p>
@@ -355,7 +355,7 @@ export function AdminPortalPageEditor({ page }: AdminPortalPageEditorProps) {
                     onChange={(event) => updateCard(index, { text: event.target.value })}
                     rows={5}
                     placeholder="Основний текст картки"
-                    className="focus-ring rounded-[22px] border border-white/[0.08] bg-[rgba(8,10,18,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
+                    className="focus-ring rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
                   />
 
                   <textarea
@@ -363,7 +363,7 @@ export function AdminPortalPageEditor({ page }: AdminPortalPageEditorProps) {
                     onChange={(event) => updateCard(index, { items: splitLines(event.target.value) })}
                     rows={6}
                     placeholder="Кожен новий рядок = окремий пункт списку"
-                    className="focus-ring rounded-[22px] border border-white/[0.08] bg-[rgba(8,10,18,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
+                    className="focus-ring rounded-[22px] border border-white/[0.08] bg-[rgba(8,9,10,0.72)] px-4 py-4 text-sm leading-7 text-white placeholder:text-slate-500"
                   />
                 </div>
               </section>

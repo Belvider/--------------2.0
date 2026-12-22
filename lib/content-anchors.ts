@@ -95,7 +95,11 @@ export type SearchableHtmlFragment = { anchor: string; text: string; title?: str
  * Add stable targets to readable units without reparsing or normalizing authored HTML.
  * An existing id remains intact; data-material-anchor provides a second target for search.
  */
-export function prepareSearchableHtml(html: string, blockAnchor: string, options: { showPermalinks?: boolean } = {}): { html: string; fragments: SearchableHtmlFragment[] } {
+export function prepareSearchableHtml(html: string, blockAnchor: string, options: {
+  showPermalinks?: boolean;
+  responsiveTables?: boolean;
+  splitAfterHeading?: string;
+} = {}): { html: string; fragments: SearchableHtmlFragment[]; splitAt?: number } {
   type Element = { tag: string; start: number; openingEnd: number; end: number; innerEnd: number; opening: string; targeted: boolean };
   const elements: Element[] = [];
   const stack: Element[] = [];
@@ -129,13 +133,22 @@ export function prepareSearchableHtml(html: string, blockAnchor: string, options
   const readable = elements.filter((element) => element.targeted && !elements.some((parent) =>
     parent !== element && parent.targeted && /^(?:tr|li)$/.test(parent.tag) && !(parent.tag === "li" && element.tag === "li")
     && parent.start < element.start && parent.end >= element.end));
+  const escapeAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const fragments: SearchableHtmlFragment[] = [];
   const edits: { position: number; remove: number; html: string }[] = [];
+  let splitAt: number | undefined;
   let heading: string | undefined;
   for (const element of readable) {
     const text = stripSearchableHtml(html.slice(element.openingEnd, element.innerEnd));
     if (!text) continue;
-    if (/^h[1-6]$/.test(element.tag)) heading = text;
+    if (/^h[1-6]$/.test(element.tag)) {
+      heading = text;
+      // Only a closed top-level heading can safely separate two HTML fragments.
+      if (splitAt === undefined && options.splitAfterHeading === text && element.innerEnd < element.end
+        && !elements.some(parent => parent.start < element.start && parent.end >= element.end)) {
+        splitAt = element.end;
+      }
+    }
     const anchor = `${blockAnchor}-text-${fragments.length + 1}`;
     fragments.push({ anchor, text, ...(heading ? { title: heading } : {}) });
     const hasId = /\sid\s*=/i.test(element.opening);
@@ -172,7 +185,6 @@ export function prepareSearchableHtml(html: string, blockAnchor: string, options
         && candidate.start < position && candidate.end > position).sort((left, right) => left.start - right.start)) {
         position = Math.max(position, link.end);
       }
-      const escapeAttribute = (value: string) => value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
       const label = escapeAttribute(`Скопіювати посилання на фрагмент: ${text.slice(0, 110)}`);
       const control = `<a href="#${encodeURIComponent(anchor)}" data-material-permalink="${escapeAttribute(anchor)}" data-rich-permalink="true" aria-label="${label}" title="Скопіювати посилання на цей фрагмент"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M9 17H7A5 5 0 0 1 7 7h2"></path><path d="M15 7h2a5 5 0 1 1 0 10h-2"></path><path d="M8 12h8"></path></svg></a>`;
       edits.push({ position, remove: 0, html: control });
@@ -182,6 +194,28 @@ export function prepareSearchableHtml(html: string, blockAnchor: string, options
   // Imported comparison tables can have their own minimum width. Keep their
   // horizontal scrolling local to the table, including on an exact row link.
   for (const table of elements.filter((element) => element.tag === "table")) {
+    // Preserve native table structure and stable row targets. On narrow screens
+    // repeat each heading next to its value, only for simple rectangular tables.
+    if (options.responsiveTables) {
+      const inside = elements.filter(el => el.start > table.start && el.end <= table.end);
+      const rows = inside.filter(el => el.tag === "tr");
+      const cells = rows.map(row => inside.filter(el => /^(th|td)$/.test(el.tag)
+        && el.start > row.start && el.end <= row.end));
+      const [header = [], ...body] = cells;
+      if (inside.some(el => el.tag === "thead") && !inside.some(el => el.tag === "table" || /\s(?:rowspan|colspan)\s*=/i.test(el.opening))
+        && header.length > 1 && header.every(cell => cell.tag === "th")
+        && body.length && body.every(row => row.length === header.length && row.every(cell => cell.tag === "td"))) {
+        const labels = header.map(cell => escapeAttribute(stripSearchableHtml(html.slice(cell.openingEnd, cell.innerEnd))));
+        if (labels.every(Boolean)) {
+          edits.push({ position: table.openingEnd - 1, remove: 0, html: " data-reader-table" });
+          for (const row of body) row.forEach((cell, index) => {
+            if (!index) return;
+            edits.push({ position: cell.openingEnd, remove: 0,
+              html: `<span data-column-label aria-hidden="true">${labels[index]}</span>` });
+          });
+        }
+      }
+    }
     const alreadyWrapped = elements.some((ancestor) => {
       if (ancestor.start >= table.start || ancestor.end < table.end) return false;
       const classAttribute = ancestor.opening.match(/\sclass\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i);
@@ -194,6 +228,7 @@ export function prepareSearchableHtml(html: string, blockAnchor: string, options
 
   let prepared = html;
   for (const edit of edits.sort((left, right) => right.position - left.position || right.remove - left.remove)) {
+    if (splitAt !== undefined && edit.position < splitAt) splitAt += edit.html.length - edit.remove;
     prepared = prepared.slice(0, edit.position) + edit.html + prepared.slice(edit.position + edit.remove);
   }
   // Bare text in an imported block still links to its containing topic.
@@ -201,5 +236,5 @@ export function prepareSearchableHtml(html: string, blockAnchor: string, options
     const text = stripSearchableHtml(html);
     if (text) fragments.push({ anchor: blockAnchor, text });
   }
-  return { html: prepared, fragments };
+  return { html: prepared, fragments, ...(splitAt !== undefined && { splitAt }) };
 }

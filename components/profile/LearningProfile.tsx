@@ -1,9 +1,15 @@
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import Link from "next/link";
+import type { Route } from "next";
+import { ModuleArtwork } from "@/components/home/ModuleArtwork";
+import { ProfileJourney } from "@/components/profile/ProfileJourney";
+import { profileInsights } from "@/lib/profile-insights";
 import { ArrowRight, Award, BookOpenCheck, CheckCircle2, ChevronDown, ClipboardList, Clock3, FileBadge2, Flame, Layers3, Target, TrendingUp } from "lucide-react";
+import { TelegramContact } from "@/components/profile/TelegramContact";
 import { ProfileIdentityCard } from "@/components/profile/ProfileIdentityCard";
 import { ProfileHistory } from "@/components/profile/ProfileHistory";
 import type { getProfileData } from "@/lib/queries";
-import { getActivityDay, getActivityStreak, shiftActivityDay } from "@/lib/activity-days";
+import { getActivityDay } from "@/lib/activity-days";
 import { getQuizStatistics } from "@/lib/learning-statistics";
 import { formatDate } from "@/lib/ui";
 import styles from "@/app/profile/profile.module.css";
@@ -37,7 +43,7 @@ export function LearningProfile({ profile, isOwnProfile = true }: LearningProfil
 
   const publishedIds = new Set(profile.publishedModules.map(module => module.id));
   const progress = profile.progressList.filter(entry => publishedIds.has(entry.moduleId));
-  const attempts = profile.attempts.filter(entry => publishedIds.has(entry.moduleId));
+  const attempts = quizzesEnabled ? profile.attempts.filter(entry => publishedIds.has(entry.moduleId)) : [];
   const completed = progress.filter(entry => entry.status === "COMPLETED");
   const inProgress = progress.filter(entry => entry.status === "IN_PROGRESS").sort((a, b) => timestamp(b.lastSeenAt) - timestamp(a.lastSeenAt));
   const total = profile.publishedModules.length;
@@ -45,13 +51,8 @@ export function LearningProfile({ profile, isOwnProfile = true }: LearningProfil
   const stats = getQuizStatistics(attempts);
   const nominalMinutes = progress.reduce((sum, entry) => sum + (entry.status === "COMPLETED" ? entry.module.durationMin : Math.round(entry.module.durationMin * Math.max(0, Math.min(100, entry.progressPct)) / 100)), 0);
   const today = getActivityDay();
-  const streak = getActivityStreak(profile.activityDays.filter(day => day.count > 0).map(day => day.day), today);
-  const activityMap = new Map(profile.activityDays.map(day => [day.day, day.count]));
-  const last28Days = Array.from({ length: 28 }, (_, index) => {
-    const day = shiftActivityDay(today, index - 27);
-    return { day, count: activityMap.get(day) ?? 0 };
-  });
-  const activeDays = last28Days.filter(day => day.count > 0).length;
+  const insights = profileInsights(profile.publishedModules, progress, profile.activityDays, today);
+  const { streak } = insights;
   const openAssignments = profile.assignments.filter(item => !item.isCompleted).sort((a, b) => Number(b.isOverdue) - Number(a.isOverdue) || Number(b.required) - Number(a.required) || (timestamp(a.dueAt) || Infinity) - (timestamp(b.dueAt) || Infinity));
   const latestAttempts = [...attempts].sort((a, b) => timestamp(b.attemptedAt) - timestamp(a.attemptedAt));
   const review = latestAttempts.find(item => !item.passed && !attempts.some(other => other.moduleId === item.moduleId && other.passed));
@@ -68,32 +69,18 @@ export function LearningProfile({ profile, isOwnProfile = true }: LearningProfil
     label: isOwnProfile ? "Продовжуйте з місця зупинки" : "Незавершений модуль", action: isOwnProfile ? "Продовжити модуль" : "Відкрити матеріал", detail: `${continuing.progressPct}% матеріалу вже переглянуто.`
   } : null;
 
-  const brandMap = new Map<string, { name: string; slug: string; total: number; completed: number; inProgress: number }>();
-  for (const learningModule of profile.publishedModules) {
-    const brand = learningModule.category.brand;
-    const group = brandMap.get(brand.slug) ?? { name: brand.name, slug: brand.slug, total: 0, completed: 0, inProgress: 0 };
-    group.total++; brandMap.set(brand.slug, group);
-  }
-  for (const entry of progress) {
-    const group = brandMap.get(entry.module.category.brand.slug);
-    if (group) { if (entry.status === "COMPLETED") group.completed++; else if (entry.status === "IN_PROGRESS") group.inProgress++; }
-  }
-  const brands = [...brandMap.values()].sort((a, b) => Number(b.completed + b.inProgress > 0) - Number(a.completed + a.inProgress > 0) || b.completed / b.total - a.completed / a.total || a.name.localeCompare(b.name, "uk"));
-  const visibleBrands = brands.slice(0, 6), remainingBrands = brands.slice(6);
-  const brandRow = (brand: typeof brands[number]) => {
-    const pct = Math.min(100, Math.round(brand.completed / brand.total * 100));
-    return <Link key={brand.slug} href={`/brands/${brand.slug}`} className={`focus-ring ${styles.brand}`}>
-      <div className={styles.brandTop}><span className={styles.brandMark} aria-hidden="true">{brand.name.slice(0, 1)}</span><span className={styles.brandName}>{brand.name}</span><strong>{pct}%</strong>{pct === 100 && <CheckCircle2 className="size-3.5 text-[#a2dfcf]" aria-label="Усі модулі бренду завершено" />}</div>
-      <div className={styles.rail} aria-hidden="true"><span style={{ width: `${pct}%` }} /></div>
-      <div className={styles.brandMeta}><span>{brand.completed} із {brand.total} {pluralize(brand.total, "модуля", "модулів", "модулів")} завершено</span><span>{brand.inProgress ? `${brand.inProgress} у процесі` : pct === 100 ? "Усе опрацьовано" : "Є що відкрити"}</span></div>
-    </Link>;
-  };
-
-  return <div className={styles.profile}>
-      <ProfileIdentityCard editable={isOwnProfile} user={{ name: profile.user.name, email: profile.user.email, avatarUrl: profile.user.avatarUrl, position: profile.user.position, department: profile.user.department, store: profile.user.store }} />
-      <section className={styles.overview} aria-label="Огляд навчання">
+  const nextId = assignment?.moduleId ?? review?.moduleId ?? continuing?.moduleId;
+  const art = insights.lessons.find(item => item.id === nextId) ?? insights.lessons[0];
+  const awards = profile.badges.length > 0 && <section className={styles.panel}><header className={styles.sectionHeader}><h2>Здобуті відзнаки</h2><Award className="size-4 text-[#d9c69e]" aria-hidden="true" /></header><div className={styles.badges}>{profile.badges.map(entry => <span key={entry.id} className={styles.badge} title={entry.badge.description}>{entry.badge.icon && <span aria-hidden="true">{entry.badge.icon}</span>}{entry.badge.name}</span>)}</div></section>;
+  return <div className={styles.profile} data-profile="">
+      <ProfileIdentityCard
+        editable={isOwnProfile}
+        user={{ name: profile.user.name, email: profile.user.email, avatarUrl: profile.user.avatarUrl, position: profile.user.position, department: profile.user.department, store: profile.user.store }}
+        contact={<TelegramContact key={profile.user.telegramUsername} username={profile.user.telegramUsername} editable={isOwnProfile} />}
+      />
+      {quizzesEnabled && <section className={styles.overview} aria-label="Огляд навчання">
         <article className={`${styles.panel} ${styles.overviewPanel}`}>
-          <div className={styles.sectionHeader}><div><p className={styles.eyebrow}>Навчальний шлях</p><h2>{isOwnProfile ? "Ваш прогрес у матеріалах" : "Прогрес у матеріалах"}</h2></div><Layers3 className="size-4 text-[#b6a0df]" aria-hidden="true" /></div>
+          <div className={styles.sectionHeader}><div><p className={styles.eyebrow}>Навчальний шлях</p><h2>{isOwnProfile ? "Ваш прогрес у матеріалах" : "Прогрес у матеріалах"}</h2></div><Layers3 className="size-4 text-[var(--mint)]" aria-hidden="true" /></div>
           <div className={styles.progressHeading}><div><strong>{progressPct}<small>%</small></strong><p>опублікованих модулів завершено</p></div><span className={styles.progressFraction}>{completed.length} із {total}</span></div>
           <div className={styles.rail} role="progressbar" aria-label="Завершені модулі опублікованого каталогу" aria-valuenow={progressPct} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progressPct}%` }} /></div>
           <div className={styles.progressLegend}><span><strong>{inProgress.length}</strong> у процесі</span><span><strong>{Math.max(0, total - completed.length - inProgress.length)}</strong> ще не розпочато</span></div>
@@ -107,22 +94,23 @@ export function LearningProfile({ profile, isOwnProfile = true }: LearningProfil
             { Icon: Flame, value: streak, title: "Серія активності", note: streak ? `${pluralize(streak, "День", "Дні", "Днів")} поспіль` : isOwnProfile ? "Поверніться до матеріалів" : "Немає поточної серії" }
           ].map(({ Icon, value, title, note }) => <article key={title} className={styles.metric}><Icon aria-hidden="true" /><strong>{value}</strong><h3>{title}</h3><p>{note}</p></article>)}
         </div>
-      </section>
-      <section className={styles.nextGrid} aria-label={isOwnProfile ? "Наступний крок і активність" : "Навчальні пріоритети й активність"}>
+      </section>}
+      <ProfileJourney data={insights} own={isOwnProfile} duration={formatMinutes(nominalMinutes)} awards={awards} showSummary={!quizzesEnabled}>
+      <section className={styles.nextGrid} aria-label={isOwnProfile ? "Наступний крок" : "Навчальні пріоритети"}>
         <article className={`${styles.panel} ${styles.nextPanel}`}>
+          <div className={styles.nextCopy}>
           <p className={styles.eyebrow}>{next?.label ?? (isOwnProfile ? completed.length ? "Продовжуйте розвиватися" : "Почнімо навчання" : "Навчальні пріоритети")}</p>
           <h2 className={styles.nextTitle}>{next?.title ?? (total ? isOwnProfile ? "Знайдіть наступний напрям для себе" : "Немає відкритих призначень чи незавершених модулів" : "Нові матеріали готуються")}</h2>
-          {next ? <><p className={styles.nextMeta}><span>{next.brand}</span><span>{formatMinutes(next.durationMin)} · орієнтовна тривалість</span></p><p className={styles.nextDescription}>{next.detail}</p></> : <p className={styles.nextDescription}>{isOwnProfile ? "Оберіть бренд, познайомтеся з продуктами й перевірте знання в тесті." : "Прогрес, спроби тестів і навчальні призначення користувача відображаються на цій сторінці."}</p>}
-          <Link href={next?.href ?? "/brands"} className={`focus-ring ${styles.primaryLink}`}>{next?.action ?? "Перейти до каталогу"}<ArrowRight className="size-4" aria-hidden="true" /></Link>
-        </article>
-        <article className={styles.panel}>
-          <div className={styles.sectionHeader}><div><p className={styles.eyebrow}>Останні 28 днів</p><h2>Ритм навчання</h2></div></div>
-          <p className={styles.activityValue}><strong>{activeDays}</strong>{pluralize(activeDays, "активний день", "активні дні", "активних днів")}</p>
-          <div className={styles.activityTrack} role="img" aria-label={`${activeDays} ${pluralize(activeDays, "активний день", "активні дні", "активних днів")} за останні 28 днів`}>
-            {last28Days.map(day => <span key={day.day} title={`${formatDate(`${day.day}T12:00:00Z`)}: ${day.count} ${pluralize(day.count, "модуль", "модулі", "модулів")}`} className={day.count >= 3 ? styles.activityHigh : day.count === 2 ? styles.activityMedium : day.count === 1 ? styles.activityLow : undefined} />)}
+          {next ? <>
+            <p className={styles.nextMeta}><span>{next.brand}</span><span>{formatMinutes(next.durationMin)} · орієнтовна тривалість</span></p>
+            <p className={styles.nextDescription}>{next.detail}</p>
+          </> : <p className={styles.nextDescription}>
+            {isOwnProfile ? "Оберіть матеріал для читання або повторення. Прогрес зберігається автоматично."
+              : "Тут можна переглянути прогрес читання та навчальні призначення користувача."}
+          </p>}
+          <Link href={(next ? next.href + (isOwnProfile && art?.started && !art.complete && (assignment || !review) ? "#resume" : "") : "/brands") as Route} className={`focus-ring ${styles.primaryLink}`}>{next?.action ?? "Перейти до каталогу"}<ArrowRight className="size-4" aria-hidden="true" /></Link>
           </div>
-          <div className={styles.activityDates}><span>{formatDate(`${last28Days[0].day}T12:00:00Z`)}</span><span>Сьогодні</span></div>
-          <p className={styles.activityNote}><BookOpenCheck aria-hidden="true" /><span>Перегляди матеріалів і спроби тестів. Вища колонка — більше модулів цього дня.</span></p>
+          {art && <div className={styles.nextArt}><ModuleArtwork brand={art.brand} category={art.category} title={art.title} /></div>}
         </article>
       </section>
       {profile.assignments.length > 0 && <details className={`${styles.panel} ${styles.assignmentDetails}`} id="profile-assignments">
@@ -130,20 +118,15 @@ export function LearningProfile({ profile, isOwnProfile = true }: LearningProfil
         <div className={styles.assignmentRows}>{profile.assignments.map(item => <div key={item.id} className={styles.assignmentRow}>
           {item.isCompleted ? <CheckCircle2 className="size-4" aria-hidden="true" /> : <BookOpenCheck className="size-4" aria-hidden="true" />}
           <div className={styles.rowCopy}><h3>{item.title}</h3><p>{item.brand.name} · {formatMinutes(item.durationMin)}{item.isCompleted ? " · Виконано" : item.required ? " · Обов’язковий" : ""}</p>{item.dueAt && !item.isCompleted && <p className={item.isOverdue ? styles.due : undefined}>{item.isOverdue ? "Термін минув" : "Виконати до"}: {formatDate(item.dueAt)}</p>}{item.note && <p>{item.note}</p>}</div>
-          <Link href={`/module/${item.moduleId}`} className={`focus-ring ${styles.textLink}`} aria-label={`${item.isCompleted ? "Переглянути" : "Відкрити"} модуль ${item.title}`}><ArrowRight className="size-4" aria-hidden="true" /></Link>
+          <Link href={("/module/" + item.moduleId + (isOwnProfile && !item.isCompleted && item.progress.progressPct > 0 ? "#resume" : "")) as Route} className={`focus-ring ${styles.textLink}`} aria-label={`${item.isCompleted ? "Переглянути" : "Відкрити"} модуль ${item.title}`}><ArrowRight className="size-4" aria-hidden="true" /></Link>
         </div>)}</div>
       </details>}
-      {brands.length > 0 && <section className={styles.panel}>
-        <header className={styles.sectionHeader}><div><p className={styles.eyebrow}>Сильні сторони та нові напрями</p><h2>Знання за брендами</h2></div><p>{brands.length} {pluralize(brands.length, "бренд", "бренди", "брендів")}</p></header>
-        <div className={styles.brandGrid}>{visibleBrands.map(brandRow)}</div>
-        {remainingBrands.length > 0 && <details className={styles.moreBrands}><summary className="focus-ring">Ще {remainingBrands.length} {pluralize(remainingBrands.length, "напрям", "напрями", "напрямів")}<ChevronDown className="size-3.5" aria-hidden="true" /></summary><div className={styles.brandGrid}>{remainingBrands.map(brandRow)}</div></details>}
-      </section>}
+      </ProfileJourney>
       <ProfileHistory
         isOwnProfile={isOwnProfile}
-        modules={[...progress].sort((a, b) => timestamp(b.lastSeenAt) - timestamp(a.lastSeenAt)).map(entry => ({ id: entry.id, moduleId: entry.moduleId, title: entry.module.title, brand: entry.module.category.brand.name, status: entry.status, progressPct: Math.max(0, Math.min(100, entry.progressPct)), date: iso(entry.completedAt ?? entry.lastSeenAt), href: `/module/${entry.moduleId}` }))}
+        modules={[...progress].sort((a, b) => timestamp(b.lastSeenAt) - timestamp(a.lastSeenAt)).map(entry => ({ id: entry.id, moduleId: entry.moduleId, title: entry.module.title, brand: entry.module.category.brand.name, category: entry.module.category.name, status: entry.status, progressPct: Math.max(0, Math.min(100, entry.progressPct)), date: iso(entry.lastSeenAt ?? entry.completedAt), completed: iso(entry.completedAt), href: `/module/${entry.moduleId}` }))}
         attempts={latestAttempts.map(entry => ({ id: entry.id, moduleId: entry.moduleId, title: entry.module.title, brand: entry.module.category.brand.name, score: entry.score, passed: entry.passed, date: iso(entry.attemptedAt)!, href: `/module/${entry.moduleId}` }))}
         certificates={profile.certificates.map(entry => ({ id: entry.id, title: entry.module.title, date: iso(entry.issuedAt)!, href: `/certificate/${entry.id}` }))}
       />
-      {profile.badges.length > 0 && <section className={styles.panel}><header className={styles.sectionHeader}><div><p className={styles.eyebrow}>{isOwnProfile ? "Ваші досягнення" : "Досягнення користувача"}</p><h2>Здобуті відзнаки</h2></div><Award className="size-4 text-[#d9c69e]" aria-hidden="true" /></header><div className={styles.badges}>{profile.badges.map(entry => <span key={entry.id} className={styles.badge} title={entry.badge.description}>{entry.badge.icon && <span aria-hidden="true">{entry.badge.icon}</span>}{entry.badge.name}</span>)}</div></section>}
     </div>;
 }

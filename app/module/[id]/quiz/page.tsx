@@ -1,7 +1,8 @@
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ProgressStatus } from "@prisma/client";
-import { ArrowLeft, Award, BookOpenCheck, ChevronRight, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Award, BookOpenCheck, ShieldCheck } from "lucide-react";
 import { PortalShell } from "@/components/PortalShell";
 import { ModuleQuiz } from "@/components/module/ModuleQuiz";
 import { requireAuthPageUser } from "@/lib/guards";
@@ -23,6 +24,8 @@ export default async function ModuleQuizPage({ params }: PageProps) {
     notFound();
   }
 
+  if (!quizzesEnabled) redirect(`/module/${moduleId}`);
+
   const [module, quizRulesSetting] = await Promise.all([
     getModuleDetails(moduleId, user.id),
     prisma.appSetting.findUnique({ where: { key: "quiz_rules" } })
@@ -39,82 +42,20 @@ export default async function ModuleQuizPage({ params }: PageProps) {
 
   return (
     <PortalShell user={user}>
-      <section className="card px-5 py-6 sm:px-6 sm:py-7 xl:px-8 xl:py-8">
+      <section className="card reader-intro">
         <div>
-          <nav aria-label="Хлібні крихти" className="breadcrumb">
-            <Link href="/brands" className="breadcrumb-link">Бренди</Link>
-            <ChevronRight className="breadcrumb-sep size-3.5" aria-hidden="true" />
-            <Link href={`/brands/${module.category.brand.slug}`} className="breadcrumb-link">
-              {module.category.brand.name}
-            </Link>
-            <ChevronRight className="breadcrumb-sep size-3.5" aria-hidden="true" />
-            <Link href={`/brands/${module.category.brand.slug}/${module.category.slug}`} className="breadcrumb-link">
-              {module.category.name}
-            </Link>
-            <ChevronRight className="breadcrumb-sep size-3.5" aria-hidden="true" />
-            <Link href={`/module/${module.id}`} className="breadcrumb-link">
-              {module.title}
-            </Link>
-            <ChevronRight className="breadcrumb-sep size-3.5" aria-hidden="true" />
-            <span className="text-slate-700">Тест</span>
-          </nav>
-
-          <div className="mt-5 grid gap-6 xl:grid-cols-[minmax(0,1fr)_320px] xl:items-start">
-            <div className="max-w-3xl">
-              <span className="portal-chip">Перевірка знань</span>
-              <h1 className="portal-page-title mt-4">Тест за модулем</h1>
-              <p className="portal-subtitle mt-4">
-                Перевірте, як ви застосовуєте матеріал у консультації. Якщо потрібно освіжити знання, поверніться до теми перед початком тесту.
-              </p>
-
-              <div className="mt-5 flex flex-wrap gap-3 text-sm text-slate-600">
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.025] px-3 py-1.5">
-                  <BookOpenCheck className="size-4 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                  {module.questions.length} питань
-                </span>
-                <span className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.025] px-3 py-1.5">
-                  <ShieldCheck className="size-4 text-[color:var(--brand-strong)]" aria-hidden="true" />
-                  Прохідний бал: {quizRules.passScore}%
-                </span>
-              </div>
-            </div>
-
-            <div className="grid gap-3">
-              <div className="rounded-[26px] border border-white/10 bg-white/[0.03] p-4 shadow-soft">
-                <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Готовність модуля</p>
-                <p className="mt-3 font-[var(--font-heading)] text-3xl font-semibold text-ink">{progress?.progressPct ?? 0}%</p>
-                <p className="mt-2 text-sm text-slate-600">
-                  {canTakeQuiz ? "Матеріал завершено, можна проходити тест." : "Спершу потрібно дочитати всі блоки модуля."}
-                </p>
-              </div>
-
-              <Link
-                href={`/module/${module.id}`}
-                className="focus-ring inline-flex items-center justify-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-4 py-3 text-sm font-semibold text-white transition hover:bg-white/[0.05]"
-              >
-                <ArrowLeft className="size-4" aria-hidden="true" />
-                Повернутися до матеріалу
-              </Link>
-            </div>
+          <Link href={`/module/${module.id}`} className="focus-ring portal-back"><ArrowLeft size={16} aria-hidden="true" /> Повернутися до матеріалу</Link>
+          <h1 className="portal-page-title">Тест за модулем</h1>
+          <p className="portal-subtitle">{module.title}</p>
+          <div className="collection-facts">
+            <span><BookOpenCheck size={16} aria-hidden="true" />Запитань <strong>{module.questions.length}</strong></span>
+            <span><ShieldCheck size={16} aria-hidden="true" />Прохідний бал <strong>{quizRules.passScore}%</strong></span>
+            <span>Максимум спроб <strong>{quizRules.maxAttempts}</strong></span>
           </div>
-
-          <div className="mt-6 grid gap-3 md:grid-cols-3">
-            <div className="rounded-[14px] border border-white/10 bg-white/[0.025] px-4 py-4">
-              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Прохідний бал</p>
-              <p className="mt-3 font-[var(--font-heading)] text-3xl font-semibold text-ink">{quizRules.passScore}%</p>
-            </div>
-            <div className="rounded-[14px] border border-white/10 bg-white/[0.025] px-4 py-4">
-              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Макс. спроб</p>
-              <p className="mt-3 font-[var(--font-heading)] text-3xl font-semibold text-ink">{quizRules.maxAttempts}</p>
-            </div>
-            <div className="rounded-[14px] border border-white/10 bg-white/[0.025] px-4 py-4">
-              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Остання спроба</p>
-              <p className="mt-3 font-[var(--font-heading)] text-3xl font-semibold text-ink">
-                {lastAttempt ? `${lastAttempt.score}%` : "—"}
-              </p>
-              <p className="mt-2 text-sm text-slate-600">{lastAttempt ? formatDate(lastAttempt.attemptedAt) : "Ще немає історії"}</p>
-            </div>
-          </div>
+        </div>
+        <div className="quiz-overview">
+          <div><p>Переглянуто</p><strong>{progress?.progressPct ?? 0}%</strong><p>{canTakeQuiz ? "Матеріал завершено" : "Завершіть матеріал"}</p></div>
+          <div><p>Остання спроба</p><strong>{lastAttempt ? `${lastAttempt.score}%` : "—"}</strong><p>{lastAttempt ? formatDate(lastAttempt.attemptedAt) : "Ще немає історії"}</p></div>
         </div>
       </section>
 

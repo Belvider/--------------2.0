@@ -1,5 +1,6 @@
-﻿"use client";
+"use client";
 
+import { quizzesEnabled } from "@/lib/lesson-mode";
 import { getRequestError } from "@/lib/http-client";
 
 import Link from "next/link";
@@ -11,6 +12,7 @@ import {
   FilePenLine,
   Loader2,
   Save,
+  Search,
   TestTube2,
   Trash2
 } from "lucide-react";
@@ -52,6 +54,8 @@ export type AdminContentBrandRow = {
 type AdminContentTreeProps = {
   role: Role;
   brands: AdminContentBrandRow[];
+  initialDrafts?: boolean;
+  structure?: boolean;
 };
 
 type BrandDraft = {
@@ -70,7 +74,7 @@ type CategoryDraft = {
   brandId: string;
 };
 
-export function AdminContentTree({ role, brands }: AdminContentTreeProps) {
+export function AdminContentTree({ role, brands, initialDrafts, structure = false }: AdminContentTreeProps) {
   const router = useRouter();
   const isAdmin = role === "ADMIN";
   const [notice, setNotice] = useState<string | null>(null);
@@ -83,24 +87,39 @@ export function AdminContentTree({ role, brands }: AdminContentTreeProps) {
   const [isPending, startTransition] = useTransition();
 
   const brandOptions = useMemo(
-    () => brands.map((brand) => ({ id: brand.id, name: brand.name, slug: brand.slug })),
+    () => brands.filter(brand => brand.slug !== "pineapple-academy").map((brand) => ({ id: brand.id, name: brand.name, slug: brand.slug })),
     [brands]
   );
 
-  const brandColumns = useMemo(() => {
-    const columns: [AdminContentBrandRow[], AdminContentBrandRow[]] = [[], []];
-
-    brands.forEach((brand, index) => {
-      columns[index % 2].push(brand);
+  const [query, setQuery] = useState("");
+  const [brandFilter, setBrandFilter] = useState("");
+  const [publication, setPublication] = useState(initialDrafts ? "draft" : "");
+  const [page, setPage] = useState(1);
+  const pageSize = 12;
+  function changePage(page: number) {
+    setPage(page);
+    document.getElementById("module-filters")?.scrollIntoView({ block: "start" });
+  }
+  const modules = useMemo(() => brands.flatMap(brand => brand.categories.flatMap(category =>
+    category.modules.map(item => ({ item, brand, category })))), [brands]);
+  const matches = useMemo(() => {
+    const words = query.toLocaleLowerCase("uk-UA").trim().split(/\s+/);
+    return modules.filter(({ item, brand, category }) => {
+      if (brandFilter && String(brand.id) !== brandFilter) return false;
+      if (publication && item.isPublished !== (publication === "published")) return false;
+      const text = [brand.name, category.name, item.title, item.description].join(" ").toLocaleLowerCase("uk-UA");
+      return words.every(word => text.includes(word));
     });
-
-    return columns;
-  }, [brands]);
-  const allModuleIds = useMemo(
-    () => brands.flatMap((brand) => brand.categories.flatMap((category) => category.modules.map((module) => module.id))),
-    [brands]
-  );
-  const allModulesSelected = allModuleIds.length > 0 && allModuleIds.every((moduleId) => selectedModuleIds.includes(moduleId));
+  }, [modules, query, publication, brandFilter]);
+  const pageCount = Math.max(1, Math.ceil(matches.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const allModuleIds = useMemo(() => (structure ? modules : matches).map(row => row.item.id), [matches, modules, structure]);
+  const allModulesSelected = allModuleIds.length > 0 && allModuleIds.every(id => selectedModuleIds.includes(id));
+  function resetSelection() {
+    setSelectedModuleIds([]);
+    setPage(1);
+  }
+  useEffect(() => { setSelectedModuleIds([]); }, [structure]);
 
   useEffect(() => {
     setBrandDrafts((prev) => {
@@ -503,7 +522,7 @@ export function AdminContentTree({ role, brands }: AdminContentTreeProps) {
                   </div>
 
                   {isAdmin && categoryDraft ? (
-                    <details className="mt-4 rounded-[20px] border border-white/10 bg-[rgba(8,10,18,0.18)] p-4">
+                    <details className="mt-4 rounded-[20px] border border-white/10 bg-[rgba(8,9,10,0.18)] p-4">
                       <summary className="cursor-pointer list-none text-sm font-semibold text-slate-100">
                         Редагувати категорію
                       </summary>
@@ -627,13 +646,13 @@ export function AdminContentTree({ role, brands }: AdminContentTreeProps) {
                               <Eye className="size-3.5" aria-hidden="true" />
                               Матеріал
                             </Link>
-                            <Link
+                            {quizzesEnabled && <Link
                               href={`/module/${module.id}/quiz`}
                               className="focus-ring inline-flex w-full items-center justify-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-ink sm:w-auto"
                             >
                               <TestTube2 className="size-3.5" aria-hidden="true" />
                               Тест
-                            </Link>
+                            </Link>}
                             {isAdmin ? (
                               <>
                                 <Link
@@ -700,33 +719,40 @@ export function AdminContentTree({ role, brands }: AdminContentTreeProps) {
         </article>
       ) : (
         <>
-          {isAdmin ? (
-            <section className="rounded-[28px] border border-white/10 bg-white/[0.025] p-5">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                <div>
-                  <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Масові дії з модулями</p>
-                  <p className="mt-2 text-sm leading-7 text-slate-600">
-                    Вибрано {selectedModuleIds.length} модулів. Тут можна пакетно опублікувати чернетки, зняти модулі
-                    з публікації або видалити зайве без проходу по кожній картці окремо.
-                  </p>
-                </div>
-
-                <div className="grid w-full gap-2 sm:grid-cols-2 lg:flex lg:w-auto lg:flex-wrap lg:items-center">
-                  <button
-                    type="button"
-                    onClick={() => toggleAllModules(true)}
-                    className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-ink"
-                  >
-                    Обрати всі модулі
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setSelectedModuleIds([])}
-                    className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-ink"
-                  >
-                    Очистити
-                  </button>
-                  <select
+          {!structure && (
+            <>
+              <div id="module-filters" className="admin-filters">
+                <label><Search size={17} aria-hidden="true" />
+                  <input type="search" value={query} aria-label="Пошук модулів" placeholder="Модуль, бренд або категорія"
+                    onChange={event => { setQuery(event.target.value); resetSelection(); }} />
+                </label>
+                <select aria-label="Бренд" value={brandFilter} onChange={event => { setBrandFilter(event.target.value); resetSelection(); }}>
+                  <option value="">Усі бренди</option>
+                  {brands.map(brand => <option value={brand.id} key={brand.id}>{brand.name}</option>)}
+                </select>
+                <select aria-label="Статус публікації" value={publication} onChange={event => { setPublication(event.target.value); resetSelection(); }}>
+                  <option value="">Усі статуси</option>
+                  <option value="published">Опубліковані</option>
+                  <option value="draft">Чернетки</option>
+                </select>
+                {(query || brandFilter || publication) && <button type="button" className="focus-ring" onClick={() => {
+                  setQuery(""); setBrandFilter(""); setPublication(""); resetSelection();
+                }}>Скинути</button>}
+              </div>
+              <div className="admin-list-count">
+                <span role="status">Знайдено {matches.length} із {modules.length}</span>
+                {isAdmin && matches.length > 0 && <label>
+                  <input type="checkbox" checked={allModulesSelected} onChange={event => toggleAllModules(event.target.checked)} />
+                  Обрати всі знайдені
+                </label>}
+              </div>
+            </>
+          )}
+          {isAdmin && selectedModuleIds.length > 0 ? (
+            <section className="admin-bulk">
+              <span>Вибрано · {selectedModuleIds.length}</span>
+              <button type="button" className="focus-ring" onClick={() => setSelectedModuleIds([])}>Очистити</button>
+              <select aria-label="Масова дія з модулями"
                     value={bulkModuleAction}
                     onChange={(event) => setBulkModuleAction(event.target.value as typeof bulkModuleAction)}
                     className="focus-ring rounded-full border border-white/10 bg-white/[0.03] px-4 py-2 text-sm text-white"
@@ -743,34 +769,41 @@ export function AdminContentTree({ role, brands }: AdminContentTreeProps) {
                   >
                     {pendingKey === "module:bulk" ? "Застосовую..." : "Застосувати"}
                   </button>
-                </div>
-              </div>
-
-              <div className="mt-4">
-                <label className="inline-flex items-center gap-2 rounded-full border border-white/10 bg-white/[0.03] px-3 py-2 text-xs font-semibold text-slate-500">
-                  <input
-                    type="checkbox"
-                    checked={allModulesSelected}
-                    onChange={(event) => toggleAllModules(event.target.checked)}
-                    className="size-4 rounded border-white/20 bg-white/5"
-                  />
-                  Увесь каталог
-                </label>
-              </div>
             </section>
           ) : null}
 
-          <div className="space-y-4 xl:hidden">
-            {brands.map((brand) => renderBrandCard(brand))}
-          </div>
-
-          <div className="hidden xl:grid xl:grid-cols-2 xl:items-start xl:gap-4">
-            {brandColumns.map((column, index) => (
-              <div key={index} className="space-y-4">
-                {column.map((brand) => renderBrandCard(brand))}
-              </div>
+          {structure ? <div className="admin-structure">
+            {brands.filter(brand => brand.slug !== "pineapple-academy").map(brand => (
+              <details key={brand.id}>
+                <summary className="focus-ring">{brand.name}<span>Категорій {brand.categoryCount} · Модулів {brand.moduleCount}</span></summary>
+                {renderBrandCard(brand)}
+              </details>
             ))}
-          </div>
+          </div> : <>
+            <div className="admin-module-list">
+              {matches.slice((currentPage - 1) * pageSize, currentPage * pageSize).map(({ item, category, brand }) => (
+                <article key={item.id}>
+                  {isAdmin && <input type="checkbox" className="focus-ring" aria-label={`Вибрати модуль ${item.title}`}
+                    checked={selectedModuleIds.includes(item.id)} onChange={event => toggleModuleSelection(item.id, event.target.checked)} />}
+                  <div className="admin-module-title">
+                    <small>{brand.name} · {category.name} · {item.durationMin} хв</small>
+                    {isAdmin ? <Link href={`/admin/modules/${item.id}`}>{item.title}</Link> : <strong>{item.title}</strong>}
+                  </div>
+                  <span className="admin-publication" data-draft={!item.isPublished}>{item.isPublished ? "Опубліковано" : "Чернетка"}</span>
+                  <div className="admin-buttons">
+                    {item.isPublished && <Link className="focus-ring desk-button" href={`/module/${item.id}`} aria-label={`Переглянути ${item.title}`} title="Переглянути"><Eye size={17} /></Link>}
+                    {isAdmin && <Link className="focus-ring desk-button" href={`/admin/modules/${item.id}`}><FilePenLine size={15} />Редагувати</Link>}
+                  </div>
+                </article>
+              ))}
+              {matches.length === 0 && <p className="desk-empty">Модулів за цими умовами немає. Змініть пошук або скиньте фільтри.</p>}
+            </div>
+            {pageCount > 1 && <div className="admin-pages">
+              <button type="button" className="focus-ring desk-button" disabled={currentPage === 1} onClick={() => changePage(currentPage - 1)}>← Назад</button>
+              <span aria-live="polite">{currentPage} / {pageCount}</span>
+              <button type="button" className="focus-ring desk-button" disabled={currentPage === pageCount} onClick={() => changePage(currentPage + 1)}>Далі →</button>
+            </div>}
+          </>}
         </>
       )}
 

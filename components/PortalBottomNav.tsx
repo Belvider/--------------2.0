@@ -43,7 +43,7 @@ const ADMIN_LINKS: NavItem[] = [
 ];
 
 function isActive(pathname: string, href: string) {
-  return pathname === href || (href !== "/dashboard" && pathname.startsWith(href + "/"));
+  return pathname === href || (href === "/brands" && pathname.startsWith("/module/")) || (href !== "/dashboard" && pathname.startsWith(href + "/"));
 }
 
 export function PortalBottomNav({ role }: { role: Role }) {
@@ -76,7 +76,7 @@ export function PortalBottomNav({ role }: { role: Role }) {
         <>
           {/* Backdrop */}
           <div
-            className="fixed inset-0 z-[58] bg-[rgba(6,8,16,0.7)] backdrop-blur-[8px] lg:hidden"
+            className="fixed inset-0 z-[58] bg-[rgba(0,0,0,0.65)] backdrop-blur-[8px] lg:hidden"
             onClick={() => setMoreOpen(false)}
             aria-hidden="true"
           />
@@ -84,7 +84,7 @@ export function PortalBottomNav({ role }: { role: Role }) {
           {/* Sheet */}
           <div className="fixed inset-x-0 bottom-[calc(3.75rem+env(safe-area-inset-bottom,0px))] z-[59] lg:hidden">
             <AccessibleDialog label="Додаткові розділи" onClose={() => setMoreOpen(false)}
-              className="mx-3 mb-2 max-h-[65dvh] overflow-y-auto rounded-[20px] border border-white/10 bg-[rgba(12,9,22,0.96)] p-2 shadow-[0_-20px_60px_rgba(0,0,0,0.5)] backdrop-blur-[24px]">
+              className="mx-3 mb-2 max-h-[65dvh] overflow-y-auto rounded-[20px] border border-white/10 bg-[rgba(22,23,25,0.97)] p-2 shadow-[0_-20px_60px_rgba(0,0,0,0.5)] backdrop-blur-[24px]">
               <div className="mb-2 flex items-center justify-between px-2 pt-1">
                 <p className="text-[10px] font-bold uppercase tracking-[0.22em] text-slate-500">Навчальні розділи</p>
                 <button

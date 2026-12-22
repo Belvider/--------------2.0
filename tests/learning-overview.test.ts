@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildLearningOverview } from "../lib/learning-overview";
+import { buildLearningOverview, viewedPercentage } from "../lib/learning-overview";
 
 function learningModule(id: number, brandId = 1, isPublished = true, questions = 4) {
   return {
@@ -23,7 +23,7 @@ test("a finished catalog stays complete without recommending finished modules as
     progress: [1, 2].map((moduleId) => ({ moduleId, status: "COMPLETED", progressPct: 100 })),
     attempts: [{ moduleId: 1, score: 100, passed: true }]
   });
-  assert.deepEqual(result.brands, [{ id: 1, slug: "brand-1", name: "Brand 1", total: 2, completed: 2, inProgress: 0, progressPct: 100 }]);
+  assert.deepEqual(result.brands, [{ id: 1, slug: "brand-1", name: "Brand 1", total: 2, completed: 2, inProgress: 0, progressPct: 100, viewedPct: 100 }]);
   assert.deepEqual(result.recommendations, []);
 });
 
@@ -93,8 +93,8 @@ test("coverage combines categories within a brand, excludes drafts and starts wi
     attempts: [{ moduleId: 5, score: 0, passed: false }]
   });
   assert.deepEqual(result.brands, [
-    { id: 1, slug: "brand-1", name: "Brand 1", total: 2, completed: 1, inProgress: 1, progressPct: 50 },
-    { id: 2, slug: "brand-2", name: "Brand 2", total: 2, completed: 0, inProgress: 0, progressPct: 0 }
+    { id: 1, slug: "brand-1", name: "Brand 1", total: 2, completed: 1, inProgress: 1, progressPct: 50, viewedPct: 75 },
+    { id: 2, slug: "brand-2", name: "Brand 2", total: 2, completed: 0, inProgress: 0, progressPct: 0, viewedPct: 0 }
   ]);
   assert.deepEqual(result.recommendations.map((item) => [item.id, item.reason]), [[2, "continue"], [3, "next"], [4, "next"]]);
 });
@@ -110,8 +110,23 @@ test("latest progress wins without duplicating modules or mutating source record
   const result = buildLearningOverview({ modules, progress, attempts: [] });
   assert.equal(result.brands[0].total, 2);
   assert.equal(result.brands[0].inProgress, 2);
+  assert.equal(result.brands[0].viewedPct, 30);
   assert.deepEqual(result.recommendations.map((item) => [item.id, item.progressPct]), [[1, 20], [2, 40], [3, 0]]);
   assert.equal(JSON.stringify({ modules, progress }), before);
+});
+
+test("reading coverage shows the first partial lesson, but never counts an unpassed test as completion", () => {
+  const result = buildLearningOverview({
+    modules: [learningModule(1), learningModule(2)],
+    progress: [{ moduleId: 1, status: "IN_PROGRESS", progressPct: 100 }],
+    attempts: []
+  });
+  assert.equal(result.brands[0].completed, 0);
+  assert.equal(result.brands[0].viewedPct, 50);
+  assert.equal(viewedPercentage(17, 73), 0.2);
+  assert.equal(viewedPercentage(7299, 73), 99.9);
+  assert.equal(viewedPercentage(7300, 73), 100);
+  assert.equal(viewedPercentage(0, 0), 0);
 });
 
 test("an existing pass without a progress row is never offered as new material", () => {

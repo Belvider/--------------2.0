@@ -3,7 +3,7 @@ import { AdminMediaLibrary } from "@/components/admin/AdminMediaLibrary";
 import { requireAdminPageUser } from "@/lib/guards";
 
 export default async function AdminMediaPage() {
-  const user = await requireAdminPageUser();
+  await requireAdminPageUser();
 
   return (
     <>

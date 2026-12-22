@@ -9,7 +9,7 @@ type PageProps = {
 };
 
 export default async function AdminPortalPageEditorPage({ params }: PageProps) {
-  const user = await requireAdminPageUser();
+  await requireAdminPageUser();
   const { slug } = await params;
 
   if (!isPortalPageSlug(slug)) {

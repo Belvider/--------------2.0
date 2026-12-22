@@ -1,17 +1,20 @@
+import styles from "./home.module.css";
+
 export default function LoadingHome() {
   return (
-    <div className="space-y-5" aria-label="Завантаження головної сторінки" aria-busy="true">
-      <div className="skeleton h-24 rounded-2xl" />
-      <div className="grid gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
-        <div className="skeleton h-80 rounded-3xl" />
-        <div className="skeleton h-64 rounded-3xl xl:h-80" />
+    <div className="portal-workspace" aria-label="Завантаження головної сторінки" aria-busy="true">
+      <div className={styles.home}>
+        <div className="skeleton mt-4 h-10 rounded-full lg:mt-6" />
+        <div className="skeleton mt-4 h-16 w-52 rounded-2xl" />
+        <div className={styles.learningGrid}>
+          <div className="skeleton h-[32rem] rounded-3xl sm:h-[27rem]" />
+          <div className="skeleton h-80 rounded-3xl lg:h-[27rem]" />
+        </div>
+        <div className={styles.recommendationGrid}>
+          <div className="skeleton h-52 rounded-3xl" />
+          <div className="skeleton h-52 rounded-3xl" />
+        </div>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
-        <div className="skeleton h-44 rounded-2xl" />
-        <div className="skeleton h-44 rounded-2xl" />
-        <div className="skeleton hidden h-44 rounded-2xl xl:block" />
-      </div>
-      <div className="skeleton h-56 rounded-3xl" />
     </div>
   );
 }

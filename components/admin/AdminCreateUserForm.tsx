@@ -1,4 +1,4 @@
-﻿"use client";
+"use client";
 
 import { getRequestError } from "@/lib/http-client";
 
@@ -15,6 +15,7 @@ type CreateUserFormState = {
   email: string;
   password: string;
   phone: string;
+  telegramUsername: string;
   birthday: string;
   city: string;
   position: string;
@@ -33,6 +34,7 @@ const initialState: CreateUserFormState = {
   email: "",
   password: "",
   phone: "",
+  telegramUsername: "",
   birthday: "",
   city: "",
   position: "",
@@ -157,13 +159,12 @@ export function AdminCreateUserForm() {
               <UserRoundPlus className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
             </div>
             <div>
-              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Admin Self-Service</p>
+              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Керування командою</p>
               <h3 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">Новий співробітник</h3>
             </div>
           </div>
           <p className="mt-4 text-sm leading-7 text-slate-600">
-            Адміністратор може одразу створити повний акаунт: ПІБ, контакти, робочу роль, відділ, магазин, дату найму
-            й тимчасовий пароль без окремого онбордингу через реєстрацію.
+            Заповніть дані співробітника, виберіть роль і задайте тимчасовий пароль.
           </p>
         </div>
 
@@ -202,7 +203,7 @@ export function AdminCreateUserForm() {
           </label>
 
           <label className="grid gap-2 text-sm text-slate-300">
-            <span>Email</span>
+            <span>Електронна пошта</span>
             <input
               type="email"
               value={form.email}
@@ -308,6 +309,20 @@ export function AdminCreateUserForm() {
                 disabled={isPending}
                 className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.04] px-4 py-3 text-white placeholder:text-slate-500"
                 placeholder="+380..."
+              />
+            </label>
+
+            <label className="grid gap-2 text-sm text-slate-300">
+              <span>Telegram</span>
+              <input
+                value={form.telegramUsername}
+                onChange={(event) => updateField("telegramUsername", event.target.value)}
+                disabled={isPending}
+                className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.04] px-4 py-3 text-white placeholder:text-slate-500"
+                placeholder="@username або t.me/username"
+                maxLength={100}
+                autoCapitalize="none"
+                spellCheck={false}
               />
             </label>
 

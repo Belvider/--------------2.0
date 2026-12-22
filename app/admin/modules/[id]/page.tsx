@@ -1,4 +1,5 @@
-﻿import { notFound } from "next/navigation";
+﻿import { quizzesEnabled } from "@/lib/lesson-mode";
+import { notFound } from "next/navigation";
 import { AdminModuleEditor } from "@/components/admin/AdminModuleEditor";
 import { requireAdminPageUser } from "@/lib/guards";
 import { prisma } from "@/lib/prisma";
@@ -29,6 +30,7 @@ export default async function AdminModuleEditorPage({ params }: PageProps) {
         categoryId: true,
         contentBlocks: true,
         questions: {
+          ...(quizzesEnabled ? {} : { take: 0 }),
           orderBy: { sortOrder: "asc" },
           select: {
             id: true,

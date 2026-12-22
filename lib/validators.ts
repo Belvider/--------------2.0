@@ -1,4 +1,9 @@
 import { z } from "zod";
+import { normalizeTelegramUsername, telegramFormatError } from "@/lib/telegram";
+
+export const telegramUsernameField = z.string().trim().max(100, telegramFormatError)
+  .refine((value) => !value || normalizeTelegramUsername(value) !== null, telegramFormatError)
+  .transform(normalizeTelegramUsername);
 
 const optionalTextField = (label: string, max = 120) =>
   z
@@ -9,7 +14,7 @@ const optionalTextField = (label: string, max = 120) =>
 const strongPasswordField = z
   .string()
   .min(8, "Мінімум 8 символів")
-  .regex(/[A-Z]/, "Додайте велику літеру")
+  .regex(/[A-Z]/, "Додайте велику латинську літеру")
   .regex(/[0-9]/, "Додайте цифру");
 
 const optionalDateField = z
@@ -17,12 +22,12 @@ const optionalDateField = z
   .optional();
 
 export const registerSchema = z.object({
-  name: z.string().min(3, "Вкажіть ПІБ"),
-  email: z.string().email("Невірний email"),
+  name: z.string().trim().min(3, "Вкажіть ім’я та прізвище"),
+  email: z.string().trim().email("Перевірте електронну адресу"),
   password: strongPasswordField,
-  position: z.string().min(2, "Вкажіть посаду"),
-  department: z.string().min(2, "Вкажіть відділ"),
-  store: z.string().min(2, "Вкажіть магазин")
+  position: z.string().trim().min(2, "Вкажіть посаду"),
+  department: z.string().trim().min(2, "Вкажіть відділ"),
+  store: z.string().trim().min(2, "Вкажіть магазин")
 });
 
 export const loginSchema = z.object({
@@ -43,6 +48,7 @@ export const adminUserUpdateSchema = z.object({
     .trim()
     .refine((value) => value.length === 0 || /^[0-9+\s()\-]{7,20}$/.test(value), "Некоректний номер телефону")
     .optional(),
+  telegramUsername: telegramUsernameField.optional(),
   birthday: optionalDateField,
   city: optionalTextField("Місто", 80).optional(),
   position: z.string().trim().min(2, "Вкажіть посаду").max(120, "Посада занадто довга").optional(),
@@ -63,6 +69,7 @@ export const adminUserCreateSchema = z.object({
     .trim()
     .refine((value) => value.length === 0 || /^[0-9+\s()\-]{7,20}$/.test(value), "Некоректний номер телефону")
     .optional(),
+  telegramUsername: telegramUsernameField.optional(),
   birthday: optionalDateField,
   city: optionalTextField("Місто", 80).optional(),
   position: z.string().trim().min(2, "Вкажіть посаду").max(120, "Посада занадто довга"),

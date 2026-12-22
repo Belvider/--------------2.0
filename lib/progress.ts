@@ -1,4 +1,5 @@
 import { ProgressStatus } from "@prisma/client";
+import { quizzesEnabled } from "@/lib/lesson-mode";
 
 type ExistingProgress = {
   status: ProgressStatus;
@@ -81,7 +82,7 @@ export function getProgressStatusLabel(status: ProgressStatus, progressPct: numb
   }
 
   if (status === ProgressStatus.IN_PROGRESS && progressPct >= 100) {
-    return "Готово до тесту";
+    return quizzesEnabled ? "Готово до тесту" : "Завершено";
   }
 
   if (status === ProgressStatus.IN_PROGRESS) {

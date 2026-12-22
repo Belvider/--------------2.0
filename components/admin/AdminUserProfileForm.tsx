@@ -1,5 +1,6 @@
-﻿"use client";
+"use client";
 
+import { useProfileContact } from "@/components/admin/AdminProfileContact";
 import { getRequestError } from "@/lib/http-client";
 
 import type { FormEvent } from "react";
@@ -16,6 +17,7 @@ type EditableAdminUser = {
   middleName: string | null;
   email: string;
   phone: string | null;
+  telegramUsername: string | null;
   birthday: string | Date | null;
   city: string | null;
   position: string;
@@ -39,6 +41,7 @@ type FormState = {
   middleName: string;
   email: string;
   phone: string;
+  telegramUsername: string;
   birthday: string;
   city: string;
   position: string;
@@ -59,6 +62,7 @@ function getInitialState(user: EditableAdminUser): FormState {
     middleName: nameParts.middleName,
     email: user.email,
     phone: user.phone ?? "",
+    telegramUsername: user.telegramUsername ?? "",
     birthday: formatDateForInput(user.birthday),
     city: user.city ?? "",
     position: user.position,
@@ -73,6 +77,8 @@ function getInitialState(user: EditableAdminUser): FormState {
 
 export function AdminUserProfileForm({ user, canEdit, canChangeAccess }: AdminUserProfileFormProps) {
   const router = useRouter();
+  const contact = useProfileContact();
+  const savedUsername = contact ? contact.username : user.telegramUsername;
   const [form, setForm] = useState<FormState>(() => getInitialState(user));
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -117,6 +123,7 @@ export function AdminUserProfileForm({ user, canEdit, canChangeAccess }: AdminUs
           middleName: form.middleName,
           email: form.email,
           phone: form.phone,
+          ...(form.telegramUsername !== (savedUsername ?? "") ? { telegramUsername: form.telegramUsername } : {}),
           birthday: form.birthday,
           city: form.city,
           position: form.position,
@@ -128,13 +135,17 @@ export function AdminUserProfileForm({ user, canEdit, canChangeAccess }: AdminUs
         })
       });
 
-      const data = (await response.json()) as { error?: string; user?: { name?: string } };
+      const data = (await response.json()) as { error?: string; user?: { name?: string; telegramUsername?: string | null } };
 
       if (!response.ok) {
         setError(data.error ?? "Не вдалося зберегти зміни");
         return;
       }
 
+      if (data.user && "telegramUsername" in data.user) {
+        contact?.setUsername(data.user.telegramUsername ?? null);
+        updateField("telegramUsername", data.user.telegramUsername ?? "");
+      }
       setMessage(`Профіль «${data.user?.name ?? user.name}» оновлено`);
       router.refresh();
     } catch (requestError) {
@@ -226,6 +237,20 @@ export function AdminUserProfileForm({ user, canEdit, canChangeAccess }: AdminUs
                   disabled={!canEdit || isPending}
                   className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-white placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-60"
                   placeholder="+380..."
+                />
+              </label>
+
+              <label className="grid gap-2 text-sm text-slate-300">
+                <span>Telegram</span>
+                <input
+                  value={form.telegramUsername}
+                  onChange={(event) => updateField("telegramUsername", event.target.value)}
+                  disabled={!canEdit || isPending}
+                  className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-white placeholder:text-slate-500 disabled:cursor-not-allowed disabled:opacity-60"
+                  placeholder="@username або t.me/username"
+                  maxLength={100}
+                  autoCapitalize="none"
+                  spellCheck={false}
                 />
               </label>
 

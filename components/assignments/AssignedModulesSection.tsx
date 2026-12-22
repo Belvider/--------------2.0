@@ -48,7 +48,6 @@ function StatusDot({ isCompleted, isOverdue, isDueSoon }: { isCompleted: boolean
 export function AssignedModulesSection({
   title,
   label,
-  subtitle,
   emptyText,
   maxItems,
   assignments,

@@ -1,8 +1,9 @@
-﻿"use client";
+"use client";
 
 import { getRequestError } from "@/lib/http-client";
 
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { FormEvent, useEffect, useMemo, useRef, useState } from "react";
 import type { AssignmentTargetType, Role } from "@prisma/client";
 import {
@@ -12,7 +13,6 @@ import {
   Building2,
   CalendarClock,
   Loader2,
-  Search,
   Target,
   Trash2,
   UserPlus
@@ -95,7 +95,10 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
     [brands]
   );
 
+  const params = useSearchParams();
   const [rows, setRows] = useState<AssignmentRow[]>([]);
+  const [deadline, setDeadline] = useState(params.get("deadline") ?? "");
+  const visibleRows = rows.filter(row => deadline === "overdue" ? row.overdueUsers > 0 : deadline === "soon" ? row.dueSoonUsers > 0 : true);
   const [summary, setSummary] = useState<AssignmentSummary | null>(null);
   const [departments, setDepartments] = useState<string[]>(departmentOptions);
   const [isLoading, setIsLoading] = useState(false);
@@ -288,7 +291,7 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
         </div>
       ) : null}
 
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="admin-metrics grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
         <div className="rounded-[24px] border border-white/10 bg-white/[0.025] p-4">
           <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Активні призначення</p>
           <p className="mt-2 font-[var(--font-heading)] text-3xl font-semibold text-ink">{summary?.total ?? 0}</p>
@@ -303,30 +306,19 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
           <p className="mt-1 text-sm text-slate-600">{summary?.completionRate ?? 0}% покриття</p>
         </div>
         <div className="rounded-[24px] border border-white/10 bg-white/[0.025] p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Прострочення</p>
+          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Працівники з простроченням</p>
           <p className="mt-2 font-[var(--font-heading)] text-3xl font-semibold text-rose-100">{summary?.overdueUsers ?? 0}</p>
-          <p className="mt-1 text-sm text-slate-600">потрібно втрутитися</p>
         </div>
         <div className="rounded-[24px] border border-white/10 bg-white/[0.025] p-4">
-          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Скоро дедлайн</p>
+          <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Термін спливає</p>
           <p className="mt-2 font-[var(--font-heading)] text-3xl font-semibold text-amber-100">{summary?.dueSoonUsers ?? 0}</p>
-          <p className="mt-1 text-sm text-slate-600">потребують уваги</p>
         </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_0.8fr]">
-        <article className="card p-5 sm:p-6">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
-              <Target className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Нова траєкторія</p>
-              <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">Призначити навчання</h2>
-            </div>
-          </div>
-
-          {isAdmin ? (
+      <div className="admin-assignment-tools">
+        {isAdmin && <details className="admin-create">
+          <summary className="portal-action focus-ring"><Target size={17} />Призначити навчання</summary>
+          <div className="card p-5">
             <form className="mt-5 grid gap-3" onSubmit={createAssignment}>
               <div className="grid gap-3 md:grid-cols-2">
                 <label className="grid gap-2 text-sm text-slate-400">
@@ -445,34 +437,25 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
                 </button>
               </div>
             </form>
-          ) : (
-            <p className="mt-5 rounded-[24px] border border-white/10 bg-white/[0.025] px-4 py-5 text-sm text-slate-500">
-              Менеджер тут бачить живу картину призначень, але створення й деактивація залишаються за адміністратором.
-            </p>
-          )}
-        </article>
-
-        <article className="card p-5 sm:p-6">
-          <div className="flex items-center gap-3">
-            <div className="inline-flex size-11 items-center justify-center rounded-full border border-white/10 bg-white/[0.03]">
-              <Search className="size-5 text-[color:var(--brand-strong)]" aria-hidden="true" />
-            </div>
-            <div>
-              <p className="text-[0.68rem] font-semibold uppercase tracking-[0.22em] text-slate-500">Фокус аналітики</p>
-              <h2 className="mt-1 font-[var(--font-heading)] text-2xl font-semibold text-ink">Фільтри й зрізи</h2>
-            </div>
           </div>
-
-          <div className="mt-5 grid gap-3">
+        </details>}
+        <article className="card p-4">
+          <div className="admin-filter-row" role="group" aria-label="Термін призначень">
+            {[["", "Усі"], ["overdue", "Прострочені"], ["soon", "Термін спливає"]].map(([key, label]) =>
+              <button type="button" key={key} className="focus-ring" aria-pressed={deadline === key} onClick={() => setDeadline(key)}>{label}</button>
+            )}
+            <span aria-live="polite">Знайдено · {visibleRows.length}</span>
+          </div>
+          <div className="mt-4 grid gap-3 admin-assignment-search">
             <input
               value={query}
               onChange={(event) => setQuery(event.target.value)}
-              placeholder="Пошук по модулю, відділу, працівнику або примітці"
+              aria-label="Пошук призначень" placeholder="Модуль, відділ, працівник або примітка"
               className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white placeholder:text-slate-500"
             />
             <div className="grid gap-3 md:grid-cols-2">
               <select
-                value={filterTargetType}
+                aria-label="Тип призначення" value={filterTargetType}
                 onChange={(event) => setFilterTargetType(event.target.value as "" | AssignmentTargetType)}
                 className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white"
               >
@@ -481,7 +464,7 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
                 <option value="DEPARTMENT">Відділи</option>
               </select>
               <select
-                value={filterDepartment}
+                aria-label="Відділ" value={filterDepartment}
                 onChange={(event) => setFilterDepartment(event.target.value)}
                 className="focus-ring rounded-[18px] border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-white"
               >
@@ -507,6 +490,7 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
                 type="button"
                 onClick={() => {
                   setQuery("");
+                  setDeadline("");
                   setFilterDepartment("");
                   setFilterTargetType("");
                   setNotice(null);
@@ -523,16 +507,12 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
               </button>
             </div>
 
-            <div className="rounded-[24px] border border-white/10 bg-white/[0.025] p-4 text-sm text-slate-600">
-              Звідси ми вже бачимо не просто контент, а реальну траєкторію навчання: кому що призначили, де вже є
-              ризик прострочення і які відділи потребують уваги швидше за інші.
-            </div>
           </div>
         </article>
       </div>
 
       <div className="space-y-3">
-        {rows.map((row) => {
+        {visibleRows.map((row) => {
           const rowStatus =
             row.completedUsers === row.affectedUsers && row.affectedUsers > 0
               ? "completed"
@@ -682,7 +662,7 @@ export function AdminAssignmentsPanel({ role, users, brands }: AdminAssignmentsP
           );
         })}
 
-        {!isLoading && rows.length === 0 ? (
+        {!isLoading && visibleRows.length === 0 ? (
           <article className="rounded-[28px] border border-dashed border-white/10 bg-white/[0.025] px-5 py-8 text-sm text-slate-500">
             Активних призначень за поточним фільтром ще немає.
           </article>
